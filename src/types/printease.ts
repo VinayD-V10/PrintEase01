@@ -50,6 +50,8 @@ export interface PricingSettings {
   delivery_fee: number;
 }
 
+export type PageCountSource = 'exact' | 'estimated' | 'image';
+
 export interface PriceBreakdown {
   page_count: number;
   copies: number;
@@ -94,6 +96,8 @@ export interface Order {
   file_size: number;
   mime_type: string;
   page_count: number;
+  /** 'exact' = read from the document; 'estimated' = worked out from the text (owner should check) */
+  page_count_source?: PageCountSource;
   options: PrintOptions;
   price_breakdown: PriceBreakdown;
   price_locked: boolean;
@@ -162,6 +166,7 @@ export interface UploadedFileRecord {
   mime_type: string;
   file_size: number;
   page_count: number;
+  page_count_source?: PageCountSource;
   created_at: string;
   expires_at?: string; // undefined if permanent
   is_deleted?: boolean;
