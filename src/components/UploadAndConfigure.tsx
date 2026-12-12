@@ -51,6 +51,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
     file_size: number;
     mime_type: string;
     page_count: number;
+    page_count_source?: 'exact' | 'estimated' | 'image';
     expires_at?: string;
     retention_choice?: RetentionChoice;
     storage_place?: string;
@@ -226,8 +227,12 @@ export const UploadAndConfigure: React.FC<Props> = ({
           file_size: Number(data.file_size || selectedFile.size),
           mime_type: data.mime_type || selectedFile.type || 'application/octet-stream',
           page_count: detectedPages,
+          page_count_source: data.page_count_source || 'exact',
           expires_at: data.expires_at || sevenDaysLater,
-          details: `Verified ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} • Stored securely (7-Day Retention)`,
+          details:
+            data.page_count_source === 'estimated'
+              ? `About ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} (estimated) • Stored securely (7-Day Retention)`
+              : `Verified ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} • Stored securely (7-Day Retention)`,
         });
         return;
       }
@@ -604,10 +609,17 @@ export const UploadAndConfigure: React.FC<Props> = ({
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 font-medium">
                       <span className="text-[#422C09] font-bold bg-[#C48B28]/20 px-2 py-0.5 rounded-md">
+                        {uploadedFileData.page_count_source === 'estimated' ? '≈ ' : ''}
                         {uploadedFileData.page_count} {uploadedFileData.page_count === 1 ? 'Page' : 'Pages'}
+                        {uploadedFileData.page_count_source === 'estimated' ? ' (estimated)' : ''}
                       </span>
                       <span>• {(uploadedFileData.file_size / (1024 * 1024)).toFixed(2)} MB</span>
                     </div>
+                    {uploadedFileData.page_count_source === 'estimated' && (
+                      <p className="mt-1.5 text-[11px] sm:text-xs font-medium text-amber-700">
+                        This page count is an estimate. For an exact count and price, upload a PDF.
+                      </p>
+                    )}
                   </div>
                 </div>
 
