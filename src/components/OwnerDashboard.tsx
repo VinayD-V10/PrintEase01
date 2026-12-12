@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Layers,
   Printer,
   Download,
   CheckCircle2,
@@ -28,6 +29,7 @@ import { ShopStatusControlModal } from './ShopStatusControlModal';
 import { apiFetch } from '../config/api';
 import { SHOP_INFO } from '../config/shop';
 import { pickupDeadlineMs, pickupSlotLabel } from '../utils/pickup';
+import { ShopToolsView, LowPaperBanner } from './ShopToolsView';
 
 /** Free WhatsApp link (wa.me) with a ready-made message — opens the owner's own WhatsApp, no API needed. */
 function buildWhatsAppLink(order: Order): string | null {
@@ -73,7 +75,7 @@ export const OwnerDashboard: React.FC<Props> = ({
   shopStatus,
   onUpdateShopStatus,
 }) => {
-  const [activeTab, setActiveTab] = useState<'queue' | 'pricing' | 'reports' | 'audit'>('queue');
+  const [activeTab, setActiveTab] = useState<'queue' | 'pricing' | 'reports' | 'tools' | 'audit'>('queue');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   // 'newest' = latest orders first; 'pickup' = orders needed soonest first
@@ -383,6 +385,18 @@ export const OwnerDashboard: React.FC<Props> = ({
         </button>
 
         <button
+          onClick={() => setActiveTab('tools')}
+          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
+            activeTab === 'tools'
+              ? 'bg-[#C48B28] text-[#FFF5E1] shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Paper &amp; Holidays</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('audit')}
           className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === 'audit'
@@ -398,6 +412,7 @@ export const OwnerDashboard: React.FC<Props> = ({
       {/* TAB 1: ORDER QUEUE & COUNTER VERIFICATION */}
       {activeTab === 'queue' && (
         <div className="space-y-6">
+          <LowPaperBanner onOpenTools={() => setActiveTab('tools')} />
           {/* Fast Search & Counter Filter */}
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
             {/* Quick Counter Search Bar */}
@@ -985,6 +1000,8 @@ export const OwnerDashboard: React.FC<Props> = ({
       )}
 
       {/* TAB 4: AUDIT LOGS */}
+      {activeTab === 'tools' && <ShopToolsView />}
+
       {activeTab === 'audit' && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4">
           <div className="border-b border-slate-200 pb-3">

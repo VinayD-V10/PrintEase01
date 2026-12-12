@@ -1,6 +1,7 @@
 import React from 'react';
 import { Upload, Sparkles } from 'lucide-react';
 import { ShopStatusInfo } from '../types/printease';
+import { InstallAppButton } from './InstallAppButton';
 
 interface HeroHeaderProps {
   onStartUpload: () => void;
@@ -10,9 +11,31 @@ interface HeroHeaderProps {
   shopStatus?: ShopStatusInfo | null;
 }
 
+/** "Closed today (Diwali)" or "Shop closed on Thu, 25 Dec (Christmas)" for the next 7 days */
+function holidayNotice(shopStatus?: ShopStatusInfo | null): string | null {
+  if (!shopStatus) return null;
+  if (shopStatus.holiday_today && shopStatus.mode !== 'FORCE_OPEN') {
+    const note = shopStatus.holiday_today.note;
+    return `Shop is closed today${note ? ` (${note})` : ''}. You can still check prices and upload later.`;
+  }
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const weekAhead = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 7 * 86400_000));
+  const next = (shopStatus.holidays || []).find((h) => h.date > today && h.date <= weekAhead);
+  if (!next) return null;
+  const when = new Date(`${next.date}T12:00:00+05:30`).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  });
+  return `Heads up: shop closed on ${when}${next.note ? ` (${next.note})` : ''}. Order earlier if you need prints.`;
+}
+
 export const HeroHeader: React.FC<HeroHeaderProps> = ({
   onStartUpload,
+  shopStatus,
 }) => {
+  const notice = holidayNotice(shopStatus);
   return (
     <div className="bg-gradient-to-br from-[#422C09] via-[#5A3C0B] to-[#422C09] text-[#FFF5E1] rounded-3xl p-6 sm:p-10 shadow-2xl border-2 border-[#C48B28]/40 relative overflow-hidden mb-6">
       {/* Decorative ambient background glows */}
@@ -51,6 +74,14 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
           </button>
         </div>
       </div>
+
+      {notice && (
+        <div className="relative z-10 mt-5 rounded-xl bg-rose-500/20 border border-rose-300/40 px-4 py-2.5 text-sm font-bold text-[#FFF5E1]">
+          {notice}
+        </div>
+      )}
+
+      <InstallAppButton />
     </div>
   );
 };

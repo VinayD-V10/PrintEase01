@@ -16,6 +16,7 @@ import paymentsRouter, {
 import walletRouter from './routes/wallet';
 import notificationsRouter from './routes/notifications';
 import shopPaymentInfoRouter from './routes/shopPaymentInfo';
+import paperStockRouter from './routes/paperStock';
 import { optionalAuth, requireOwner } from './middleware/auth';
 
 export function createApp() {
@@ -96,6 +97,7 @@ export function createApp() {
     app.use(`${prefix}/wallet`, walletRouter);
     app.use(`${prefix}/notifications`, notificationsRouter);
     app.use(`${prefix}/shop-payment-info`, shopPaymentInfoRouter);
+    app.use(`${prefix}/paper-stock`, paperStockRouter);
   };
 
   mountAll('/api');

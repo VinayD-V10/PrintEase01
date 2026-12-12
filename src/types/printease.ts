@@ -255,6 +255,22 @@ export interface ShopStatusInfo {
   updated_at?: string;
   updated_by?: string;
   timezone?: string;
+  /** Days the shop is closed (India date YYYY-MM-DD) */
+  holidays?: ShopHoliday[];
+  /** Set when today is a holiday */
+  holiday_today?: ShopHoliday | null;
+}
+
+export interface ShopHoliday {
+  date: string; // YYYY-MM-DD (India time)
+  note?: string;
+}
+
+export interface PaperStockItem {
+  paper_size: 'A4' | 'A3';
+  sheets: number;
+  low_alert: number;
+  updated_at: string;
 }
 
 export interface Wallet {

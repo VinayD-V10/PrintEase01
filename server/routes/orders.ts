@@ -9,6 +9,7 @@ import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '..
 import { getActivePricing } from './pricing';
 import { getServerUploadedFileMeta } from './upload';
 import { backupOrderPaymentsBeforeOrderDelete } from './payments';
+import { deductPaperForOrder } from './paperStock';
 import { Order, OrderStatus, PrintOptions } from '../../src/types/printease';
 import {
   ORDER_RETENTION_DAYS,
@@ -1088,6 +1089,13 @@ router.get('/:id', orderLookupRateLimiter, requireAuth, async (req: Authenticate
 /**
  * Common status update handler for PATCH and PUT /api/orders/:id/status
  */
+/** True the first time an order reaches Ready/Completed (so paper is only counted once). */
+function isFirstTimePrinted(prior: any, nextStatus: OrderStatus): boolean {
+  if (nextStatus !== 'READY_FOR_PICKUP' && nextStatus !== 'COMPLETED') return false;
+  const prevStatus = String(prior?.order_status || '');
+  return !prior?.ready_at && prevStatus !== 'READY_FOR_PICKUP' && prevStatus !== 'COMPLETED';
+}
+
 const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const rawId = String(req.params.id || '').trim();
@@ -1136,9 +1144,10 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
         const supabase = getSupabaseAdmin();
         let targetRow: any = null;
 
+        const PRIOR_FIELDS = 'id, order_status, ready_at';
         const { data: byId } = await supabase
           .from('orders')
-          .select('id')
+          .select(PRIOR_FIELDS)
           .eq('id', rawId)
           .maybeSingle();
         targetRow = byId;
@@ -1146,7 +1155,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
         if (!targetRow) {
           const { data: byOrderId } = await supabase
             .from('orders')
-            .select('id')
+            .select(PRIOR_FIELDS)
             .eq('order_id', cleanId)
             .maybeSingle();
           targetRow = byOrderId;
@@ -1176,6 +1185,9 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
               });
               logDbWrite('notifications', 'insert', notifErr);
             }
+
+            // Printed for the first time: take the paper off the stock count
+            if (isFirstTimePrinted(targetRow, order_status)) await deductPaperForOrder(updated);
 
             // Keep in-memory store in sync
             inMemoryOrders.set(updated.order_id, updated);
@@ -1214,6 +1226,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
       inMemoryOrders.set(existing.order_id, next);
       inMemoryOrders.set(existing.id, next);
       inMemoryOrders.set(`#${existing.order_id}`, next);
+      if (isFirstTimePrinted(existing, order_status)) await deductPaperForOrder(next);
       res.json({ success: true, order: next });
       return;
     }

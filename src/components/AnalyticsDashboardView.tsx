@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Order, PricingSettings } from '../types/printease';
 import { RatingsSummaryCard } from './RatingsSummaryCard';
+import { DailyReportCard } from './DailyReportCard';
 import {
   getOrderTotal,
   isOrderPaid,
@@ -271,6 +272,9 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
           </span>
         </div>
       </div>
+
+      {/* Daily report */}
+      <DailyReportCard orders={orders} />
 
       {/* Customer ratings */}
       <RatingsSummaryCard />

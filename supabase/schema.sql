@@ -258,3 +258,16 @@ CREATE TABLE IF NOT EXISTS public.order_feedback (
 );
 CREATE INDEX IF NOT EXISTS idx_order_feedback_created_at ON public.order_feedback(created_at DESC);
 ALTER TABLE public.order_feedback ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- Holidays (shop closed all day) and paper stock tracker
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS holidays JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS public.paper_stock (
+  paper_size TEXT PRIMARY KEY CHECK (paper_size IN ('A4', 'A3')),
+  sheets INTEGER NOT NULL DEFAULT 0 CHECK (sheets >= 0),
+  low_alert INTEGER NOT NULL DEFAULT 500 CHECK (low_alert >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.paper_stock ENABLE ROW LEVEL SECURITY;
