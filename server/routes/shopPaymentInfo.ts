@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { checkDbWrite } from '../dbWrite';
 import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
 import { requireOwner, AuthenticatedRequest } from '../middleware/auth';
@@ -106,9 +107,18 @@ router.get('/admin', requireOwner, async (_req: AuthenticatedRequest, res: Respo
  */
 router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const rawUpdate = req.body && typeof req.body === 'object' ? { ...req.body } : {};
-    delete rawUpdate.gateway_webhook_secret;
-    delete rawUpdate.id;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    // Only accept known settings fields (unknown fields would make the database save fail)
+    const EDITABLE_KEYS = [
+      'shop_phone', 'upi_id', 'phonepe_number', 'gpay_number', 'paytm_number',
+      'bank_name', 'account_holder_name', 'account_number', 'ifsc_code', 'branch_name',
+      'qr_code_data', 'qr_code_image', 'qr_label', 'gateway_provider', 'gateway_mode',
+      'gateway_merchant_id', 'gateway_key_id', 'auto_settlement_enabled', 'settlement_frequency',
+    ];
+    const rawUpdate: Record<string, any> = {};
+    for (const key of EDITABLE_KEYS) {
+      if (body[key] !== undefined) rawUpdate[key] = body[key];
+    }
 
     const current = await loadLatestShopPaymentSettings();
     const next: OwnerPaymentSettingsData = {
@@ -122,13 +132,14 @@ router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) =
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseAdmin();
       const { gateway_webhook_secret: _omitted, ...dbPayload } = next;
-      await supabase.from('owner_payment_settings').upsert(
+      const { error: paySettingsErr } = await supabase.from('owner_payment_settings').upsert(
         {
           id: 'default_payment_settings',
           ...dbPayload,
         },
         { onConflict: 'id' }
       );
+      checkDbWrite('owner_payment_settings', 'upsert', paySettingsErr, 'Could not save the payment details. Please try again.');
     }
 
     inMemorySettings = next;
