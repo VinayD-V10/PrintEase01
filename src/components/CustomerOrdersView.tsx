@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Order, User } from '../types/printease';
+import { QueueStatusBadge } from './QueueStatusBadge';
 
 interface Props {
   orders: Order[];
@@ -154,13 +155,22 @@ export const CustomerOrdersView: React.FC<Props> = ({
                     )}
                   </div>
 
+                  {isPaid && !isCompleted && (
+                    <QueueStatusBadge orderId={order.order_id} orderStatus={effectiveOrderStatus} compact />
+                  )}
+
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate max-w-full sm:max-w-md">
                       {order.file_name}
                     </div>
 
                     <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span>{order.page_count} Pages</span>
+                      <span>
+                        {order.options.page_range
+                          ? `Pages ${order.options.page_range}`
+                          : `${order.page_count} Pages`}
+                        {(order.options.pages_per_sheet || 1) > 1 ? ` (${order.options.pages_per_sheet} per side)` : ''}
+                      </span>
                       <span>• {order.options.copies} Copies</span>
                       <span>• {order.options.paper_size} {order.options.color_type === 'MIXED' ? `Color P${order.options.custom_color_pages || 'Mixed'}` : order.options.color_type}</span>
                       <span>• {order.options.binding_type === 'STAPLE' ? 'Glass Sheet Binding' : order.options.binding_type === 'SPIRAL' ? 'Spiral Binding' : 'No Binding'}</span>
