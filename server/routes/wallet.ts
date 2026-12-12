@@ -129,6 +129,11 @@ router.post('/pay', requireAuth, async (req: AuthenticatedRequest, res: Response
       return;
     }
 
+    if (String(order.order_status || '').toUpperCase() === 'CANCELLED') {
+      res.status(409).json({ error: 'This order was cancelled because it was not paid in time. Please place a new order.' });
+      return;
+    }
+
     // 3. Reject if the order is already PAID
     if (String(order.payment_status || '').toUpperCase() === 'PAID') {
       res.status(409).json({ error: 'This order is already paid.' });
