@@ -292,6 +292,11 @@ export default function App() {
 
   // Shopkeeper sub-tabs
   const [shopkeeperTab, setShopkeeperTab] = useState<ShopkeeperTab>('queue');
+  // When orders were last loaded from the server, and the error if loading failed
+  const [ordersSync, setOrdersSync] = useState<{ loadedAt: string | null; error: string | null }>({
+    loadedAt: null,
+    error: null,
+  });
 
   // Shop Open / Closed Status with client storage fallback
   const [shopStatus, setShopStatus] = useState<ShopStatusInfo>(getClientStoredShopStatus);
@@ -516,6 +521,11 @@ export default function App() {
       return;
     }
 
+    // No login token = not really logged in; don't call login-only endpoints
+    if (!localStorage.getItem('printease_token')) {
+      return;
+    }
+
     const deletedIds = getLocallyDeletedOrderIds();
 
     try {
@@ -552,8 +562,30 @@ export default function App() {
           });
       };
 
+      if (ordersRes && ordersRes.status === 401) {
+        // Login expired: clear the stale session instead of showing empty data
+        localStorage.removeItem('printease_token');
+        saveClientCurrentUser(null);
+        setCurrentUser(null);
+        setOrders([]);
+        setNotifications([]);
+        setOrdersSync({ loadedAt: null, error: null });
+        return;
+      }
+
+      if (!ordersRes) {
+        setOrdersSync((prev) => ({ ...prev, error: 'Could not reach the server. Check your internet connection.' }));
+      } else if (!ordersRes.ok) {
+        const errBody = await ordersRes.json().catch(() => ({} as any));
+        setOrdersSync((prev) => ({
+          ...prev,
+          error: errBody?.error || 'Could not load orders from the server.',
+        }));
+      }
+
       if (ordersRes && ordersRes.ok) {
         const ordersData = await ordersRes.json();
+        setOrdersSync({ loadedAt: new Date().toISOString(), error: null });
         if (Array.isArray(ordersData.orders)) {
           if (isPrivileged) {
             const serverOwnerOrders = normalizeServerOrders(ordersData.orders);
@@ -913,6 +945,23 @@ export default function App() {
         {portal === 'shopkeeper' && (
           <Suspense fallback={<BrandedLoader message="Loading Owner Console..." />}>
             <div className="space-y-6">
+              {ordersSync.error && (
+                <div
+                  role="alert"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+                >
+                  <span className="font-semibold">
+                    {ordersSync.error} The numbers below may be out of date.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fetchOrdersAndNotifications()}
+                    className="shrink-0 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
               {/* Tab 1: Live Print Queue, Shop Status Control & Order Handover */}
               {shopkeeperTab === 'queue' && (
                 <OwnerDashboard
@@ -955,6 +1004,8 @@ export default function App() {
                   pricing={pricing}
                   onUpdatePricing={handleUpdatePricing}
                   onViewReceipt={(ord) => setReceiptOrder(ord)}
+                  lastUpdatedAt={ordersSync.loadedAt}
+                  onRefresh={() => fetchOrdersAndNotifications()}
                 />
               )}
 
