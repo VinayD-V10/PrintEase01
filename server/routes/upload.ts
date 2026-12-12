@@ -13,6 +13,8 @@ import {
 import { optionalAuth, requireAuth, AuthenticatedRequest, AuthUser } from '../middleware/auth';
 import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
+import { checkDbWrite } from '../dbWrite';
+import type { PageCountSource } from '../pageCount';
 
 const router = Router();
 
@@ -30,6 +32,7 @@ export interface UploadedFileEntry {
   mimeType: string;
   originalName: string;
   pageCount: number;
+  pageCountSource?: PageCountSource;
   size: number;
   storagePath?: string;
   userId?: string | null;
@@ -42,6 +45,7 @@ export interface ServerUploadedFileMeta {
   mimeType: string;
   size: number;
   pageCount: number;
+  pageCountSource: PageCountSource;
   storagePath?: string;
 }
 
@@ -86,6 +90,7 @@ function saveToDiskCache(
     mimeType: string;
     originalName: string;
     pageCount: number;
+    pageCountSource?: PageCountSource;
     size: number;
     storagePath?: string;
     userId?: string | null;
@@ -117,6 +122,7 @@ function readFromDiskCache(fileId: string): UploadedFileEntry | null {
       mimeType: meta.mimeType || 'application/octet-stream',
       originalName: meta.originalName || `${fileId}`,
       pageCount: Number(meta.pageCount || 1),
+      pageCountSource: meta.pageCountSource || 'exact',
       size: buffer.length,
       storagePath: meta.storagePath,
       userId: meta.userId || null,
@@ -143,6 +149,7 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
       mimeType: mem.mimeType,
       size: mem.size,
       pageCount: Math.max(1, Number(mem.pageCount || 1)),
+      pageCountSource: mem.pageCountSource || 'exact',
       storagePath: mem.storagePath,
     };
   }
@@ -157,6 +164,7 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
       mimeType: disk.mimeType,
       size: disk.size,
       pageCount: Math.max(1, Number(disk.pageCount || 1)),
+      pageCountSource: disk.pageCountSource || 'exact',
       storagePath: disk.storagePath,
     };
   }
@@ -166,7 +174,7 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
       const supabase = getSupabaseAdmin();
       const { data: record } = await supabase
         .from('uploaded_files')
-        .select('id, user_id, original_name, mime_type, file_size, page_count, storage_path')
+        .select('id, user_id, original_name, mime_type, file_size, page_count, page_count_source, storage_path')
         .eq('id', cleanId)
         .maybeSingle();
 
@@ -178,6 +186,7 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
           mimeType: record.mime_type || inferMimeFromFilename(record.original_name || ''),
           size: Number(record.file_size || 0),
           pageCount: Math.max(1, Number(record.page_count || 1)),
+          pageCountSource: (record.page_count_source as PageCountSource) || 'exact',
           storagePath: record.storage_path || undefined,
         };
       }
@@ -289,7 +298,11 @@ const handleUploadPost = [
       }
 
       const uploaderUserId = req.user?.id || null;
-      const originalName = uploadedFile.originalname || 'document.pdf';
+      // multer decodes file names as latin1; convert back to UTF-8 so names with
+      // "—", "₹" or Indian-language letters don't turn into "â€”" style garbage.
+      const rawName = uploadedFile.originalname || 'document.pdf';
+      const decodedName = Buffer.from(rawName, 'latin1').toString('utf8');
+      const originalName = decodedName.includes('\uFFFD') ? rawName : decodedName;
       const mimeType = uploadedFile.mimetype || inferMimeFromFilename(originalName);
 
       // 1. Inspect and validate file
@@ -303,6 +316,7 @@ const handleUploadPost = [
         mimeType: validated.mimeType,
         originalName: validated.originalName,
         pageCount: validated.pageCount,
+        pageCountSource: validated.pageCountSource,
         size: validated.size,
         storagePath: uploadResult.storagePath,
         userId: uploaderUserId,
@@ -314,6 +328,7 @@ const handleUploadPost = [
         mimeType: validated.mimeType,
         originalName: validated.originalName,
         pageCount: validated.pageCount,
+        pageCountSource: validated.pageCountSource,
         size: validated.size,
         storagePath: uploadResult.storagePath,
         userId: uploaderUserId,
@@ -321,26 +336,21 @@ const handleUploadPost = [
 
       // 3. Record metadata (including uploader user_id) in uploaded_files table
       if (isSupabaseConfigured()) {
-        try {
-          const supabase = getSupabaseAdmin();
-          const { error: metaErr } = await supabase.from('uploaded_files').insert({
-            id: uploadResult.fileId,
-            user_id: uploaderUserId,
-            original_name: validated.originalName,
-            stored_name: validated.sanitizedName,
-            storage_path: uploadResult.storagePath,
-            mime_type: validated.mimeType,
-            file_size: validated.size,
-            page_count: validated.pageCount,
-            created_at: new Date().toISOString(),
-            is_deleted: false,
-          });
-          if (metaErr) {
-            console.warn('[DB_UPLOAD_METADATA_WARNING]', metaErr.message);
-          }
-        } catch (dbErr) {
-          console.warn('[DB_UPLOAD_METADATA_WARNING]', dbErr);
-        }
+        const supabase = getSupabaseAdmin();
+        const { error: metaErr } = await supabase.from('uploaded_files').insert({
+          id: uploadResult.fileId,
+          user_id: uploaderUserId,
+          original_name: validated.originalName,
+          stored_name: validated.sanitizedName,
+          storage_path: uploadResult.storagePath,
+          mime_type: validated.mimeType,
+          file_size: validated.size,
+          page_count: validated.pageCount,
+          page_count_source: validated.pageCountSource,
+          created_at: new Date().toISOString(),
+          is_deleted: false,
+        });
+        checkDbWrite('uploaded_files', 'insert', metaErr, 'Could not save your file details. Please upload again.');
       }
 
       const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -353,6 +363,7 @@ const handleUploadPost = [
         file_size: validated.size,
         mime_type: validated.mimeType,
         page_count: validated.pageCount,
+        page_count_source: validated.pageCountSource,
         storage_path: uploadResult.storagePath,
         signed_url: uploadResult.signedUrl,
         stored_in_cloud: uploadResult.storedInCloud,
@@ -361,7 +372,7 @@ const handleUploadPost = [
       });
     } catch (err: any) {
       console.error('[UPLOAD_ERROR]', err);
-      res.status(400).json({ error: err.message || 'Could not upload your file. Please try again.' });
+      res.status(err?.status === 503 ? 503 : 400).json({ error: err.message || 'Could not upload your file. Please try again.' });
     }
   },
 ];

@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { logDbWrite } from '../dbWrite';
 import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
 import { requireAuth, AuthenticatedRequest } from '../middleware/auth';
@@ -109,7 +110,8 @@ router.patch('/:id/read', requireAuth, async (req: AuthenticatedRequest, res: Re
         return;
       }
 
-      await supabase.from('notifications').update({ read: true }).eq('id', id);
+      const { error: readErr } = await supabase.from('notifications').update({ read: true }).eq('id', id);
+      logDbWrite('notifications', 'mark-read', readErr);
       res.json({ success: true, id, read: true });
       return;
     } catch (err: any) {

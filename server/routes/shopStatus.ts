@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { checkDbWrite } from '../dbWrite';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -246,9 +247,7 @@ router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) =
             .update(dbPayload)
             .eq('id', primaryId);
 
-          if (updateErr) {
-            console.warn('[SUPABASE_SHOP_SETTINGS_UPDATE_WARN]', updateErr);
-          }
+          checkDbWrite('shop_settings', 'update', updateErr, 'Could not save the shop status. Please try again.');
 
           // Keep any legacy duplicate rows in sync so every reader sees the exact same values
           if (existingRows.length > 1) {
@@ -267,12 +266,11 @@ router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) =
             const { error: uuidInsertErr } = await supabase
               .from('shop_settings')
               .insert(dbPayload);
-            if (uuidInsertErr) {
-              console.warn('[SUPABASE_SHOP_SETTINGS_INSERT_WARN]', uuidInsertErr);
-            }
+            checkDbWrite('shop_settings', 'insert', uuidInsertErr, 'Could not save the shop status. Please try again.');
           }
         }
-      } catch (dbErr) {
+      } catch (dbErr: any) {
+        if (dbErr?.status === 503) throw dbErr;
         console.warn('[SUPABASE_SHOP_SETTINGS_ERROR]', dbErr);
       }
     }
@@ -282,7 +280,7 @@ router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) =
 
     res.json({ success: true, shop_status: evaluatedNext });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Could not update shop status. Please try again.' });
+    res.status(err?.status === 503 ? 503 : 500).json({ error: err.message || 'Could not update shop status. Please try again.' });
   }
 });
 

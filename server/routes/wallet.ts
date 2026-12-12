@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { checkDbWrite, logDbWrite } from '../dbWrite';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '../supabase';
 import { config, isSupabaseConfigured } from '../config';
@@ -156,14 +157,22 @@ router.post('/pay', requireAuth, async (req: AuthenticatedRequest, res: Response
     const now = new Date().toISOString();
     const txRef = `WDBT_${Date.now()}`;
 
-    // 5. Update wallet balance
-    await supabase
+    // 5. Update wallet balance — only if the balance hasn't changed since we read it
+    //    (stops two quick taps from spending the same money twice)
+    const { data: debitedRows, error: debitErr } = await supabase
       .from('wallets')
       .update({ balance: newBalance, updated_at: now })
-      .eq('id', wallet.id);
+      .eq('id', wallet.id)
+      .eq('balance', wallet.balance)
+      .select('id');
+    checkDbWrite('wallets', 'debit', debitErr, 'Could not complete the wallet payment. No money was taken. Please try again.');
+    if (!debitedRows || debitedRows.length === 0) {
+      res.status(409).json({ error: 'Your wallet balance just changed. Please try the payment again.' });
+      return;
+    }
 
     // 6. Record transaction
-    await supabase.from('wallet_transactions').insert({
+    const { error: wtxErr } = await supabase.from('wallet_transactions').insert({
       id: `wtx_${Date.now()}`,
       wallet_id: wallet.id,
       user_id: targetUserId,
@@ -177,9 +186,10 @@ router.post('/pay', requireAuth, async (req: AuthenticatedRequest, res: Response
       description: `Payment for Print Order #${order.order_id}`,
       created_at: now,
     });
+    logDbWrite('wallet_transactions', 'insert', wtxErr);
 
     // 7. Update order to PAID
-    const { data: updatedOrder } = await supabase
+    const { data: updatedOrder, error: orderPaidErr } = await supabase
       .from('orders')
       .update({
         payment_status: 'PAID',
@@ -191,6 +201,16 @@ router.post('/pay', requireAuth, async (req: AuthenticatedRequest, res: Response
       .eq('id', order.id)
       .select()
       .single();
+
+    if (orderPaidErr) {
+      // Put the money back so the customer is never charged for an order we couldn't mark paid
+      const { error: refundErr } = await supabase
+        .from('wallets')
+        .update({ balance: wallet.balance, updated_at: new Date().toISOString() })
+        .eq('id', wallet.id);
+      logDbWrite('wallets', 'auto-refund-after-failed-order-update', refundErr);
+      checkDbWrite('orders', 'mark-paid-wallet', orderPaidErr, 'Could not complete the wallet payment. Your balance was not charged. Please try again.');
+    }
 
     // 8. Store permanent record in unified payments table & owner transaction ledger
     const permanentTx = await recordExternalPaymentTransaction(

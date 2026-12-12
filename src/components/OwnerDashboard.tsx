@@ -494,6 +494,11 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span className="text-[#C48B28] font-semibold text-[11px] block">
                               {order.page_count} Pages ({order.options.copies} {order.options.copies === 1 ? 'Copy' : 'Copies'})
                             </span>
+                            {order.page_count_source === 'estimated' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md mt-1 border border-amber-200">
+                                Estimated pages – check before printing
+                              </span>
+                            )}
                             {order.file_deleted ? (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md mt-1 border border-slate-200">
                                 File Removed (7 days over)
@@ -1244,7 +1249,10 @@ export const OwnerDashboard: React.FC<Props> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Pages:</span>
-                  <span className="font-bold text-slate-900">{selectedOrder.page_count}</span>
+                  <span className="font-bold text-slate-900">
+                    {selectedOrder.page_count}
+                    {selectedOrder.page_count_source === 'estimated' ? ' (estimated)' : ''}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Copies:</span>

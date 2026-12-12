@@ -9,6 +9,7 @@ import {
   Layers,
   Sliders,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { Order, PricingSettings } from '../types/printease';
 import {
@@ -23,6 +24,9 @@ interface Props {
   pricing: PricingSettings;
   onUpdatePricing: (pricing: Partial<PricingSettings>) => Promise<void>;
   onViewReceipt: (order: Order) => void;
+  /** When orders were last loaded from the server */
+  lastUpdatedAt?: string | null;
+  onRefresh?: () => void | Promise<void>;
 }
 
 export const AnalyticsDashboardView: React.FC<Props> = ({
@@ -30,10 +34,13 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
   pricing,
   onUpdatePricing,
   onViewReceipt,
+  lastUpdatedAt,
+  onRefresh,
 }) => {
   const [filterPeriod, setFilterPeriod] = useState<'all' | 'today'>('all');
   const [editingPricing, setEditingPricing] = useState<PricingSettings>(pricing);
   const [savingPricing, setSavingPricing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [pricingSuccess, setPricingSuccess] = useState(false);
   const [pricingError, setPricingError] = useState<string | null>(null);
 
@@ -137,6 +144,11 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
             <p className="text-xs text-[#FFF5E1]/75 mt-1">
               Live revenue &amp; print volume across your 7-day order retention window
             </p>
+            <p className="text-[11px] text-[#FFF5E1]/60 mt-1">
+              {lastUpdatedAt
+                ? `Last updated: ${new Date(lastUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                : 'Waiting for data from the server…'}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -173,6 +185,25 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
               <Download className="w-4 h-4 text-[#C48B28]" />
               <span>Export CSV</span>
             </button>
+
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setRefreshing(true);
+                  try {
+                    await onRefresh();
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}
+                disabled={refreshing}
+                className="px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-[#FFF5E1] text-xs font-bold transition-all border border-white/20 flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 text-[#C48B28] ${refreshing ? 'animate-spin' : ''}`} />
+                <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -1,8 +1,10 @@
 import path from 'path';
 import crypto from 'crypto';
 import { PDFDocument } from 'pdf-lib';
+import { countDocxPages, countDocPages, countTextPages, type PageCountSource } from './pageCount';
 import { getSupabaseAdmin } from './supabase';
 import { config, isSupabaseConfigured } from './config';
+import { isStrictPersistence, PersistenceError } from './dbWrite';
 
 export const ALLOWED_MIME_TYPES = [
   'application/pdf',
@@ -25,6 +27,7 @@ export interface ValidatedFile {
   mimeType: string;
   size: number;
   pageCount: number;
+  pageCountSource: PageCountSource;
   buffer: Buffer;
   hash: string;
 }
@@ -70,19 +73,25 @@ export async function validateAndInspectFile(
   // Calculate SHA-256 hash
   const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
 
-  // Determine page count
+  // Determine page count (server is the only source of truth for pricing)
   let pageCount = 1;
+  let pageCountSource: PageCountSource = 'image';
   if (ext === '.pdf' || resolvedMimeType === 'application/pdf') {
     try {
       const pdfDoc = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
       pageCount = Math.max(1, pdfDoc.getPageCount());
+      pageCountSource = 'exact';
     } catch {
+      // Some unusual PDFs can't be parsed; accept them but flag the count so the owner checks it.
       pageCount = 1;
+      pageCountSource = 'estimated';
     }
+  } else if (ext === '.docx') {
+    ({ pageCount, pageCountSource } = await countDocxPages(fileBuffer));
+  } else if (ext === '.doc') {
+    ({ pageCount, pageCountSource } = countDocPages(fileBuffer));
   } else if (ext === '.txt' || resolvedMimeType === 'text/plain') {
-    const textContent = fileBuffer.toString('utf8');
-    const lines = textContent.split(/\r?\n/).length;
-    pageCount = Math.max(1, Math.min(500, Math.ceil(lines / 45)));
+    ({ pageCount, pageCountSource } = countTextPages(fileBuffer));
   }
 
   const sanitizedBase = path.basename(originalFilename, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50) || 'document';
@@ -99,6 +108,7 @@ export async function validateAndInspectFile(
     mimeType: resolvedMimeType,
     size: fileBuffer.length,
     pageCount,
+    pageCountSource,
     buffer: fileBuffer,
     hash,
   };
@@ -156,7 +166,11 @@ export async function uploadToPrivateStorage(
         storedInCloud: true,
       };
     } catch (err: any) {
-      console.warn('[STORAGE_WARNING] Supabase upload failed, using server local buffer:', err.message);
+      console.error('[STORAGE_WARNING] Supabase upload failed:', err.message);
+      if (isStrictPersistence()) {
+        // In production a file kept only in server memory is lost on restart — fail clearly instead.
+        throw new PersistenceError('Could not store your file securely. Please try uploading again.');
+      }
     }
   }
 

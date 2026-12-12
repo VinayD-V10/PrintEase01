@@ -1,6 +1,7 @@
 -- ==============================================================================
--- PrintEase — Supabase PostgreSQL Database Schema & Security Migration
--- Execute this entire script in your Supabase SQL Editor (Dashboard > SQL Editor)
+-- PrintEase — Supabase database setup
+-- Run this whole file once in Supabase → SQL Editor → New query → Run.
+-- Safe to run again: it only creates what is missing and never deletes data.
 -- ==============================================================================
 
 -- 1. Create Private Storage Bucket for Uploaded Print Documents
@@ -15,14 +16,17 @@ VALUES (
     'image/png',
     'image/jpeg',
     'image/jpg',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    'image/webp',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'text/plain'
   ]
 )
 ON CONFLICT (id) DO UPDATE SET
   public = false,
   file_size_limit = 52428800;
 
--- 2. User Profiles Table (Mirrors and extends auth.users)
+
 CREATE TABLE IF NOT EXISTS public.users (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   email TEXT NOT NULL UNIQUE,
@@ -34,7 +38,6 @@ CREATE TABLE IF NOT EXISTS public.users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. Shop Operating Settings (Hours, Open/Closed status)
 CREATE TABLE IF NOT EXISTS public.shop_settings (
   id TEXT PRIMARY KEY DEFAULT 'default_shop',
   status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
@@ -46,13 +49,8 @@ CREATE TABLE IF NOT EXISTS public.shop_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by TEXT
 );
+INSERT INTO public.shop_settings (id) VALUES ('default_shop') ON CONFLICT (id) DO NOTHING;
 
--- Seed default shop row
-INSERT INTO public.shop_settings (id, status, mode, opening_time, closing_time, message, accepting_orders)
-VALUES ('default_shop', 'OPEN', 'AUTO', '09:00', '20:00', 'Shop is currently OPEN. Ready for print orders!', true)
-ON CONFLICT (id) DO NOTHING;
-
--- 4. Printing Rate Card / Pricing Settings
 CREATE TABLE IF NOT EXISTS public.pricing_settings (
   id TEXT PRIMARY KEY DEFAULT 'default_pricing',
   a4_bw NUMERIC(8,2) NOT NULL DEFAULT 1.00,
@@ -66,13 +64,8 @@ CREATE TABLE IF NOT EXISTS public.pricing_settings (
   delivery_fee NUMERIC(8,2) NOT NULL DEFAULT 40.00,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+INSERT INTO public.pricing_settings (id) VALUES ('default_pricing') ON CONFLICT (id) DO NOTHING;
 
--- Seed default pricing row
-INSERT INTO public.pricing_settings (id, a4_bw, a4_color, a3_bw, a3_color, spiral_binding, stapling, lamination, urgent_fee, delivery_fee)
-VALUES ('default_pricing', 1.00, 5.00, 3.00, 10.00, 30.00, 5.00, 10.00, 20.00, 40.00)
-ON CONFLICT (id) DO NOTHING;
-
--- 5. Uploaded Document Metadata Table
 CREATE TABLE IF NOT EXISTS public.uploaded_files (
   id TEXT PRIMARY KEY,
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -82,15 +75,15 @@ CREATE TABLE IF NOT EXISTS public.uploaded_files (
   mime_type TEXT NOT NULL,
   file_size BIGINT NOT NULL,
   page_count INT NOT NULL DEFAULT 1,
+  page_count_source TEXT NOT NULL DEFAULT 'exact',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
   deleted_at TIMESTAMPTZ
 );
 
--- 6. Customer Print Orders Table
 CREATE TABLE IF NOT EXISTS public.orders (
   id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL UNIQUE, -- e.g. 'PE48291'
+  order_id TEXT NOT NULL UNIQUE,
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   customer_name TEXT NOT NULL,
   customer_email TEXT NOT NULL,
@@ -100,6 +93,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   file_size BIGINT NOT NULL,
   mime_type TEXT NOT NULL,
   page_count INT NOT NULL,
+  page_count_source TEXT NOT NULL DEFAULT 'exact',
   options JSONB NOT NULL,
   price_breakdown JSONB NOT NULL,
   price_locked BOOLEAN NOT NULL DEFAULT TRUE,
@@ -107,19 +101,8 @@ CREATE TABLE IF NOT EXISTS public.orders (
   payment_id TEXT,
   payment_method TEXT,
   transaction_reference TEXT,
-  order_status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (
-    order_status IN (
-      'PENDING_PAYMENT',
-      'PAID',
-      'RECEIVED',
-      'PRINTING',
-      'BINDING',
-      'READY_FOR_PICKUP',
-      'COMPLETED',
-      'CANCELLED',
-      'FAILED'
-    )
-  ),
+  order_status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK (order_status IN (
+    'PENDING_PAYMENT','PAID','RECEIVED','PRINTING','BINDING','READY_FOR_PICKUP','COMPLETED','CANCELLED','FAILED')),
   pickup_code TEXT NOT NULL,
   status_note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -127,15 +110,14 @@ CREATE TABLE IF NOT EXISTS public.orders (
   ready_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ
 );
-
 CREATE INDEX IF NOT EXISTS idx_orders_customer_email ON public.orders(customer_email);
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_order_status ON public.orders(order_status);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders(created_at DESC);
 
--- 7. Payment Transactions Table (Permanent Audit Ledger — NEVER auto-deleted)
 CREATE TABLE IF NOT EXISTS public.payments (
   id TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL, -- Preserved permanently even if print order files expire after 7 days
+  order_id TEXT NOT NULL,
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   customer_id TEXT,
   customer_name TEXT,
@@ -157,7 +139,6 @@ CREATE TABLE IF NOT EXISTS public.payments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
 CREATE INDEX IF NOT EXISTS idx_payments_order_id ON public.payments(order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments(status);
 CREATE INDEX IF NOT EXISTS idx_payments_created_at ON public.payments(created_at DESC);
@@ -165,7 +146,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_unique_gateway_payment_id
   ON public.payments(gateway_payment_id)
   WHERE gateway_payment_id IS NOT NULL AND gateway_payment_id <> '';
 
--- 8. Student Campus Wallets & Ledger
 CREATE TABLE IF NOT EXISTS public.wallets (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL UNIQUE,
@@ -191,7 +171,6 @@ CREATE TABLE IF NOT EXISTS public.wallet_transactions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 9. Notifications Center Table
 CREATE TABLE IF NOT EXISTS public.notifications (
   id TEXT PRIMARY KEY,
   recipient_role TEXT NOT NULL DEFAULT 'customer' CHECK (recipient_role IN ('customer', 'owner', 'all')),
@@ -203,25 +182,25 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   read BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON public.notifications(recipient_role, recipient_email);
 
--- 10. Owner Payment & Bank Settings Table
 CREATE TABLE IF NOT EXISTS public.owner_payment_settings (
   id TEXT PRIMARY KEY DEFAULT 'default_payment_settings',
-  shop_phone TEXT,
-  upi_id TEXT NOT NULL DEFAULT 'vinay8046d@okaxis',
-  phonepe_number TEXT,
-  gpay_number TEXT,
-  paytm_number TEXT,
-  bank_name TEXT NOT NULL DEFAULT 'State Bank of India',
-  account_holder_name TEXT NOT NULL DEFAULT 'Vinay (PrintEase)',
-  account_number TEXT NOT NULL DEFAULT '38920192830',
-  ifsc_code TEXT NOT NULL DEFAULT 'SBIN0001234',
-  branch_name TEXT DEFAULT 'Campus Tech Center Branch',
-  qr_label TEXT DEFAULT 'PrintEase Counter #2 Official UPI',
+  shop_phone TEXT DEFAULT '',
+  upi_id TEXT NOT NULL DEFAULT '',
+  phonepe_number TEXT DEFAULT '',
+  gpay_number TEXT DEFAULT '',
+  paytm_number TEXT DEFAULT '',
+  bank_name TEXT NOT NULL DEFAULT '',
+  account_holder_name TEXT NOT NULL DEFAULT '',
+  account_number TEXT NOT NULL DEFAULT '',
+  ifsc_code TEXT NOT NULL DEFAULT '',
+  branch_name TEXT DEFAULT '',
+  qr_code_data TEXT,
+  qr_code_image TEXT,
+  qr_label TEXT DEFAULT '',
   gateway_provider TEXT DEFAULT 'razorpay',
-  gateway_mode TEXT DEFAULT 'test',
+  gateway_mode TEXT DEFAULT 'live',
   gateway_merchant_id TEXT,
   gateway_key_id TEXT,
   gateway_webhook_secret TEXT,
@@ -230,15 +209,9 @@ CREATE TABLE IF NOT EXISTS public.owner_payment_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by TEXT
 );
+INSERT INTO public.owner_payment_settings (id) VALUES ('default_payment_settings') ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.owner_payment_settings (id, upi_id, account_holder_name, bank_name, account_number, ifsc_code)
-VALUES ('default_payment_settings', 'vinay8046d@okaxis', 'Vinay (PrintEase)', 'State Bank of India', '38920192830', 'SBIN0001234')
-ON CONFLICT (id) DO NOTHING;
-
--- ==============================================================================
--- Row Level Security (RLS) Policies
--- ==============================================================================
-
+-- Row Level Security: everything locked; only the server (service_role key) can read/write.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.uploaded_files ENABLE ROW LEVEL SECURITY;
@@ -250,48 +223,23 @@ ALTER TABLE public.shop_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pricing_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.owner_payment_settings ENABLE ROW LEVEL SECURITY;
 
--- Remove overly permissive legacy policies if upgrading an existing database
--- (The Supabase service_role key automatically bypasses RLS on the backend.)
-DROP POLICY IF EXISTS "Public can view owner payment details" ON public.owner_payment_settings;
-DROP POLICY IF EXISTS "Service role full access on users" ON public.users;
-DROP POLICY IF EXISTS "Service role full access on orders" ON public.orders;
-DROP POLICY IF EXISTS "Service role full access on uploaded_files" ON public.uploaded_files;
-DROP POLICY IF EXISTS "Service role full access on payments" ON public.payments;
-DROP POLICY IF EXISTS "Service role full access on wallets" ON public.wallets;
-DROP POLICY IF EXISTS "Service role full access on wallet_transactions" ON public.wallet_transactions;
-DROP POLICY IF EXISTS "Service role full access on notifications" ON public.notifications;
-DROP POLICY IF EXISTS "Service role full access on shop_settings" ON public.shop_settings;
-DROP POLICY IF EXISTS "Service role full access on pricing_settings" ON public.pricing_settings;
-DROP POLICY IF EXISTS "Service role full access on owner_payment_settings" ON public.owner_payment_settings;
-
--- Public can ONLY read shop_settings & pricing_settings
 DROP POLICY IF EXISTS "Public can view shop settings" ON public.shop_settings;
 DROP POLICY IF EXISTS "Public can view pricing settings" ON public.pricing_settings;
 CREATE POLICY "Public can view shop settings" ON public.shop_settings FOR SELECT USING (true);
 CREATE POLICY "Public can view pricing settings" ON public.pricing_settings FOR SELECT USING (true);
 
--- ==============================================================================
--- Idempotent Upgrade Migration for Existing Live Supabase Databases
--- Safely upgrades public.payments for permanent storage, REFUNDED status,
--- UPI app metadata, and duplicate prevention without losing existing rows.
--- ==============================================================================
-ALTER TABLE public.payments DROP CONSTRAINT IF EXISTS payments_order_id_fkey;
-ALTER TABLE public.payments DROP CONSTRAINT IF EXISTS payments_status_check;
-ALTER TABLE public.payments ADD CONSTRAINT payments_status_check
-  CHECK (status IN ('SUCCESS', 'FAILED', 'PENDING', 'REFUNDED'));
+-- Create profile rows for people who already signed up before the tables existed
+INSERT INTO public.users (id, email, name, phone, role, status)
+SELECT u.id, lower(u.email),
+       COALESCE(u.raw_user_meta_data->>'name', u.raw_user_meta_data->>'full_name', split_part(u.email, '@', 1)),
+       COALESCE(u.phone, u.raw_user_meta_data->>'phone', ''),
+       'customer', 'active'
+FROM auth.users u
+WHERE u.email IS NOT NULL
+ON CONFLICT DO NOTHING;
 
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS customer_id TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS customer_name TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS customer_contact TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS upi_app TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS utr_number TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS upi_id TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS gateway_status TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS owner_verification_status TEXT DEFAULT 'PENDING';
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS owner_note TEXT;
-ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_unique_gateway_payment_id
-  ON public.payments(gateway_payment_id)
-  WHERE gateway_payment_id IS NOT NULL AND gateway_payment_id <> '';
-
+-- Upgrades for databases created with an older version of this file
+ALTER TABLE public.uploaded_files ADD COLUMN IF NOT EXISTS page_count_source TEXT NOT NULL DEFAULT 'exact';
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS page_count_source TEXT NOT NULL DEFAULT 'exact';
+ALTER TABLE public.owner_payment_settings ADD COLUMN IF NOT EXISTS qr_code_data TEXT;
+ALTER TABLE public.owner_payment_settings ADD COLUMN IF NOT EXISTS qr_code_image TEXT;
