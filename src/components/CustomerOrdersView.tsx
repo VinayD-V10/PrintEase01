@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { Order, User } from '../types/printease';
 import { QueueStatusBadge } from './QueueStatusBadge';
+import { OrderRating } from './OrderRating';
+import { pickupSlotLabel } from '../utils/pickup';
+
+// Must match the server's UNPAID_CANCEL_HOURS default
+const UNPAID_CANCEL_HOURS = 24;
 
 interface Props {
   orders: Order[];
@@ -19,6 +24,8 @@ interface Props {
   onNewPrint: () => void;
   onRefreshOrders?: () => void;
   onPrintExistingFile?: (fileName: string, pageCount: number, fileId: string) => void;
+  /** Open the payment window for an order that was placed but not paid yet */
+  onPayOrder?: (order: Order) => void;
   initialTab?: 'orders' | 'files';
 }
 
@@ -27,6 +34,7 @@ export const CustomerOrdersView: React.FC<Props> = ({
   onSelectOrder,
   onViewReceipt,
   onNewPrint,
+  onPayOrder,
 }) => {
   const handleRepeatPrint = (order: Order) => {
     try {
@@ -103,6 +111,9 @@ export const CustomerOrdersView: React.FC<Props> = ({
             const effectivePaymentStatus = isPaid ? 'PAID' : order.payment_status || 'UNPAID';
             const isReady = effectiveOrderStatus === 'READY_FOR_PICKUP';
             const isCompleted = effectiveOrderStatus === 'COMPLETED';
+            const isCancelled = effectiveOrderStatus === 'CANCELLED';
+            const awaitingPayment = !isPaid && effectiveOrderStatus === 'PENDING_PAYMENT';
+            const cancelAt = new Date(new Date(order.created_at).getTime() + UNPAID_CANCEL_HOURS * 3600_000);
 
             return (
               <div
@@ -158,6 +169,39 @@ export const CustomerOrdersView: React.FC<Props> = ({
                   {isPaid && !isCompleted && (
                     <QueueStatusBadge orderId={order.order_id} orderStatus={effectiveOrderStatus} compact />
                   )}
+
+                  {awaitingPayment && (
+                    <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                      <span>
+                        Not paid yet. Pay before{' '}
+                        {cancelAt.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{' '}
+                        or it will be cancelled.
+                      </span>
+                      {onPayOrder && (
+                        <button
+                          type="button"
+                          onClick={() => onPayOrder(order)}
+                          className="px-3 py-1 rounded-md bg-[#C48B28] hover:bg-[#A9741D] text-[#FFF5E1] cursor-pointer"
+                        >
+                          Pay now ₹{order.price_breakdown.final_total}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {isCancelled && (
+                    <div className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-lg">
+                      {order.status_note || 'This order was cancelled.'} Use "Repeat" to order it again.
+                    </div>
+                  )}
+
+                  {isPaid && order.options.pickup_slot && order.options.pickup_slot !== 'ASAP' && !isCompleted && (
+                    <div className="text-[11px] font-bold text-[#422C09]">
+                      Pickup: {pickupSlotLabel(order.options.pickup_slot)}
+                    </div>
+                  )}
+
+                  {isCompleted && <OrderRating orderId={order.order_id} />}
 
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate max-w-full sm:max-w-md">
