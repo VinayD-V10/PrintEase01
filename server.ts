@@ -7,6 +7,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import app from './server/app';
 import { runGatewayCrashRecoverySync } from './server/routes/payments';
+import { checkDatabase, getSupabaseProjectRef } from './server/routes/health';
 
 // Global Process Crash Prevention
 process.on('uncaughtException', (err) => {
@@ -71,6 +72,20 @@ async function bootstrapServer() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`PrintEase full-stack server running safely on http://0.0.0.0:${PORT}`);
+
+    // Startup database self-check: makes a wrong project or missing tables obvious in the Render logs
+    checkDatabase()
+      .then((db) => {
+        if (db.ok) {
+          console.log(`[DATABASE_OK] Connected to Supabase project "${getSupabaseProjectRef()}" — all tables reachable.`);
+        } else {
+          console.error(
+            `[DATABASE_PROBLEM] Supabase project "${getSupabaseProjectRef()}": ${db.error}. ` +
+              (db.missing.length ? `Missing/unreadable tables: ${db.missing.join(', ')}. Run supabase/schema.sql in the SQL Editor.` : '')
+          );
+        }
+      })
+      .catch((err) => console.error('[DATABASE_PROBLEM]', err?.message || err));
 
     // Automatic crash-recovery sync: reconcile any pending/missed gateway payments after server restart
     setTimeout(() => {
