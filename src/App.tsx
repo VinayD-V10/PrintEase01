@@ -66,6 +66,13 @@ const TransactionHistoryView = lazy(() =>
 const OwnerProfileModal = lazy(() =>
   import('./components/OwnerProfileModal').then((m) => ({ default: m.OwnerProfileModal }))
 );
+const PriceCalculatorView = lazy(() =>
+  import('./components/PriceCalculatorView').then((m) => ({ default: m.PriceCalculatorView }))
+);
+const PRICE_CALCULATOR_PATH = '/price-calculator';
+const isPriceCalculatorPath = (pathname: string) =>
+  pathname.replace(/\/+$/, '').toLowerCase() === PRICE_CALCULATOR_PATH;
+
 const LegalPageView = lazy(() =>
   import('./components/LegalPageView').then((m) => ({ default: m.LegalPageView }))
 );
@@ -191,6 +198,25 @@ export default function App() {
     return getLegalPageFromPath(window.location.pathname);
   });
 
+  // Public price calculator (/price-calculator), usable without logging in
+  const [showPriceCalculator, setShowPriceCalculator] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isPriceCalculatorPath(window.location.pathname) : false
+  );
+  const handleOpenPriceCalculator = () => {
+    setShowPriceCalculator(true);
+    if (typeof window !== 'undefined' && !isPriceCalculatorPath(window.location.pathname)) {
+      window.history.pushState({ priceCalculator: true }, '', PRICE_CALCULATOR_PATH);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const handleClosePriceCalculator = () => {
+    setShowPriceCalculator(false);
+    if (typeof window !== 'undefined' && isPriceCalculatorPath(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenLegalPage = (page: LegalPageId) => {
     setLegalPage(page);
     if (typeof window !== 'undefined') {
@@ -237,6 +263,7 @@ export default function App() {
   // Keep browser back/forward navigation synced for legal pages and /track/:orderId
   useEffect(() => {
     const handlePopState = () => {
+      setShowPriceCalculator(isPriceCalculatorPath(window.location.pathname));
       const nextLegal = getLegalPageFromPath(window.location.pathname);
       setLegalPage(nextLegal);
       if (!nextLegal) {
@@ -799,6 +826,15 @@ export default function App() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  // Public price calculator (no login needed)
+  if (showPriceCalculator) {
+    return (
+      <Suspense fallback={<BrandedLoader fullScreen message="Loading price calculator..." />}>
+        <PriceCalculatorView onBack={handleClosePriceCalculator} />
+      </Suspense>
+    );
+  }
+
   // Public Legal & Contact Pages (always reachable WITHOUT logging in)
   if (legalPage) {
     return (
@@ -820,6 +856,7 @@ export default function App() {
         initialMode={authInitialMode}
         onAuthSuccess={handleAuthSuccess}
         onOpenLegalPage={handleOpenLegalPage}
+        onOpenPriceCalculator={handleOpenPriceCalculator}
       />
     );
   }

@@ -26,6 +26,20 @@ import {
 } from '../types/printease';
 import { ShopStatusControlModal } from './ShopStatusControlModal';
 import { apiFetch } from '../config/api';
+import { SHOP_INFO } from '../config/shop';
+
+/** Free WhatsApp link (wa.me) with a ready-made message — opens the owner's own WhatsApp, no API needed. */
+function buildWhatsAppLink(order: Order): string | null {
+  const digits = String(order.customer_phone || '').replace(/\D/g, '');
+  const local = digits.length > 10 ? digits.slice(-10) : digits;
+  if (local.length !== 10) return null;
+  const name = (order.customer_name || '').split(' ')[0] || 'there';
+  const ready = order.order_status === 'READY_FOR_PICKUP';
+  const message = ready
+    ? `Hi ${name}, your ${SHOP_INFO.name} print order #${order.order_id} is READY for pickup. Pickup code: ${order.pickup_code}. Shop: ${SHOP_INFO.address}.`
+    : `Hi ${name}, we received your ${SHOP_INFO.name} print order #${order.order_id}. We'll message you when it's ready. Pickup code: ${order.pickup_code}.`;
+  return `https://wa.me/91${local}?text=${encodeURIComponent(message)}`;
+}
 import {
   computeOwnerDashboardStats,
   getOrderRetentionDaysLeft,
@@ -484,6 +498,16 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span className="text-slate-500 text-[11px] block">
                               {order.customer_phone || order.customer_email}
                             </span>
+                            {buildWhatsAppLink(order) && (
+                              <a
+                                href={buildWhatsAppLink(order) as string}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold text-white bg-[#25D366] hover:bg-[#1EBE5A] px-2.5 py-1 rounded-lg transition-colors"
+                              >
+                                {order.order_status === 'READY_FOR_PICKUP' ? 'Send "Ready" on WhatsApp' : 'WhatsApp customer'}
+                              </a>
+                            )}
                           </div>
 
                           <div>
@@ -494,6 +518,16 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span className="text-[#C48B28] font-semibold text-[11px] block">
                               {order.page_count} Pages ({order.options.copies} {order.options.copies === 1 ? 'Copy' : 'Copies'})
                             </span>
+                            {order.options.page_range && (
+                              <span className="block text-[11px] font-black text-[#422C09] bg-[#C48B28]/15 px-2 py-0.5 rounded-md mt-1">
+                                Print only pages: {order.options.page_range}
+                              </span>
+                            )}
+                            {(order.options.pages_per_sheet || 1) > 1 && (
+                              <span className="block text-[11px] font-black text-[#422C09] bg-[#C48B28]/15 px-2 py-0.5 rounded-md mt-1">
+                                {order.options.pages_per_sheet} pages per side
+                              </span>
+                            )}
                             {order.page_count_source === 'estimated' && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md mt-1 border border-amber-200">
                                 Estimated pages – check before printing

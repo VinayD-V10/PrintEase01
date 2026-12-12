@@ -27,6 +27,7 @@ import {
 import type { PrintOptions, PricingSettings, Order, User, ShopStatusInfo, RetentionChoice } from '../types/printease';
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { parsePageRange, formatPageRange } from '../utils/pageRange';
+import { calculateOrderPrice, validatePageRange } from '../utils/pricing';
 import { apiFetch } from '../config/api';
 
 interface Props {
@@ -78,7 +79,11 @@ export const UploadAndConfigure: React.FC<Props> = ({
     special_instructions: '',
     retention_choice: 'PERMANENT',
     custom_color_pages: '',
+    page_range: '',
+    pages_per_sheet: 1,
   });
+  // 'all' pages or a 'custom' selection like "1-5, 8"
+  const [pageMode, setPageMode] = useState<'all' | 'custom'>('all');
 
   // Customer contact state
   const [customerName, setCustomerName] = useState(currentUser?.name || '');
@@ -288,64 +293,44 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
   // Estimated calculation preview for frontend
   const calculateEstimatedTotal = () => {
-    const pages = uploadedFileData ? uploadedFileData.page_count : 1;
-    const copies = options.copies;
-    const colorRate = options.paper_size === 'A4' ? pricing.a4_color : pricing.a3_color;
-    const bwRate = options.paper_size === 'A4' ? pricing.a4_bw : pricing.a3_bw;
-
-    let rate = bwRate;
-    let printCost = 0;
-    let colorPagesCount = 0;
-    let bwPagesCount = pages;
-
-    if (options.color_type === 'COLOR') {
-      rate = colorRate;
-      colorPagesCount = pages;
-      bwPagesCount = 0;
-      printCost = pages * copies * colorRate;
-    } else if (options.color_type === 'MIXED') {
-      const selectedColorPages = parsePageRange(options.custom_color_pages || '', pages);
-      colorPagesCount = selectedColorPages.length;
-      bwPagesCount = Math.max(0, pages - colorPagesCount);
-      const perCopyPrint = (colorPagesCount * colorRate) + (bwPagesCount * bwRate);
-      printCost = perCopyPrint * copies;
-      rate = pages > 0 ? Math.round((perCopyPrint / pages) * 100) / 100 : bwRate;
-    } else {
-      rate = bwRate;
-      colorPagesCount = 0;
-      bwPagesCount = pages;
-      printCost = pages * copies * bwRate;
-    }
-
-    const bindingCost =
-      options.binding_type === 'SPIRAL'
-        ? pricing.spiral_binding * copies
-        : options.binding_type === 'STAPLE'
-        ? pricing.stapling * copies
-        : 0;
-    const laminationCost = options.lamination ? pricing.lamination * copies : 0;
-    const urgentCost = options.urgency === 'URGENT' ? pricing.urgent_fee : 0;
-    const deliveryCost = options.collection_type === 'DELIVERY' ? pricing.delivery_fee : 0;
-
-    const subtotal = printCost + bindingCost + laminationCost + urgentCost + deliveryCost;
-    const discount = subtotal >= 300 ? Math.round(subtotal * 0.05) : 0;
+    const docPages = uploadedFileData ? uploadedFileData.page_count : 1;
+    const effectiveOptions: PrintOptions = {
+      ...options,
+      page_range: pageMode === 'custom' ? options.page_range : '',
+    };
+    // Same calculator the server uses to charge, so the estimate always matches the final price
+    const b = calculateOrderPrice(docPages, effectiveOptions, pricing);
+    const single =
+      (effectiveOptions.pages_per_sheet || 1) > 1
+        ? calculateOrderPrice(docPages, { ...effectiveOptions, pages_per_sheet: 1 }, pricing)
+        : b;
     return {
-      pages,
-      copies,
-      rate,
-      colorPagesCount,
-      bwPagesCount,
-      colorRate,
-      bwRate,
-      printCost,
-      bindingCost,
-      laminationCost,
-      urgentCost,
-      deliveryCost,
-      discount,
-      total: Math.max(1, subtotal - discount),
+      pages: b.selected_pages ?? b.page_count,
+      documentPages: docPages,
+      printedSides: b.printed_sides ?? b.page_count,
+      pagesPerSheet: b.pages_per_sheet ?? 1,
+      copies: b.copies,
+      rate: b.rate_per_page,
+      colorPagesCount: b.color_pages_count ?? 0,
+      bwPagesCount: b.bw_pages_count ?? 0,
+      colorRate: b.color_rate ?? pricing.a4_color,
+      bwRate: b.bw_rate ?? pricing.a4_bw,
+      printCost: b.printing_cost,
+      bindingCost: b.binding_cost + b.stapling_cost,
+      laminationCost: b.lamination_cost,
+      urgentCost: b.urgency_cost,
+      deliveryCost: b.delivery_cost,
+      discount: b.discount,
+      total: b.final_total,
+      savingFromPagesPerSheet: Math.max(0, Math.round((single.final_total - b.final_total) * 100) / 100),
     };
   };
+
+  const pageRangeError =
+    uploadedFileData && pageMode === 'custom'
+      ? validatePageRange(uploadedFileData.page_count, options.page_range) ||
+        (!(options.page_range || '').trim() ? 'Type the pages you want, e.g. 1-5, 8' : null)
+      : null;
 
   const estimated = calculateEstimatedTotal();
 
@@ -379,8 +364,16 @@ export const UploadAndConfigure: React.FC<Props> = ({
     const colorCount = selectedColorPages.length;
     const bwCount = uploadedFileData ? Math.max(0, uploadedFileData.page_count - colorCount) : 0;
 
+    if (pageRangeError) {
+      setFormError(pageRangeError);
+      setSubmittingOrder(false);
+      return;
+    }
+
     const payloadOptions: PrintOptions = {
       ...options,
+      page_range: pageMode === 'custom' ? (options.page_range || '').trim() : '',
+      pages_per_sheet: options.pages_per_sheet || 1,
       color_pages_count: options.color_type === 'MIXED' ? colorCount : undefined,
       bw_pages_count: options.color_type === 'MIXED' ? bwCount : undefined,
     };
@@ -812,6 +805,89 @@ export const UploadAndConfigure: React.FC<Props> = ({
             </div>
           </div>
 
+          {/* Pages to print & pages per sheet */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 mt-3.5 sm:mt-4 items-stretch">
+            <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col gap-2.5">
+              <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
+                Pages to Print
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageMode('all');
+                    setOptions({ ...options, page_range: '' });
+                  }}
+                  className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    pageMode === 'all'
+                      ? 'border-[#C48B28] bg-[#C48B28] text-[#FFF5E1] shadow-sm'
+                      : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
+                  }`}
+                >
+                  All pages{uploadedFileData ? ` (${uploadedFileData.page_count})` : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPageMode('custom')}
+                  className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    pageMode === 'custom'
+                      ? 'border-[#C48B28] bg-[#C48B28] text-[#FFF5E1] shadow-sm'
+                      : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
+                  }`}
+                >
+                  Choose pages
+                </button>
+              </div>
+              {pageMode === 'custom' && (
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={options.page_range || ''}
+                    onChange={(e) => setOptions({ ...options, page_range: e.target.value })}
+                    placeholder="e.g. 1-5, 8, 10-12"
+                    aria-label="Pages to print"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#C48B28]"
+                  />
+                  <p className={`mt-1.5 text-[11px] font-medium ${pageRangeError ? 'text-red-600' : 'text-slate-500'}`}>
+                    {pageRangeError
+                      ? pageRangeError
+                      : `Printing ${estimated.pages} of ${estimated.documentPages} pages`}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col gap-2.5">
+              <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
+                Pages per Sheet Side
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {([1, 2, 4] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setOptions({ ...options, pages_per_sheet: n })}
+                    className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      (options.pages_per_sheet || 1) === n
+                        ? 'border-[#C48B28] bg-[#C48B28] text-[#FFF5E1] shadow-sm'
+                        : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
+                    }`}
+                  >
+                    {n === 1 ? 'Normal' : `${n} per side`}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] font-medium text-slate-500">
+                {(options.pages_per_sheet || 1) > 1
+                  ? estimated.savingFromPagesPerSheet > 0
+                    ? `Smaller text, ${estimated.printedSides} printed ${estimated.printedSides === 1 ? 'side' : 'sides'} • You save ₹${estimated.savingFromPagesPerSheet}`
+                    : `Smaller text, ${estimated.printedSides} printed ${estimated.printedSides === 1 ? 'side' : 'sides'}`
+                  : 'Good for notes and slides: 2 or 4 pages on each side costs less.'}
+              </p>
+            </div>
+          </div>
+
           {/* Finishing & Value Adds */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 mt-3.5 sm:mt-4 items-stretch">
             {/* Binding Type */}
@@ -1148,7 +1224,9 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   </>
                 ) : (
                   <>
-                    ({estimated.pages} {estimated.pages === 1 ? 'page' : 'pages'} × {estimated.copies} {estimated.copies === 1 ? 'copy' : 'copies'} @ ₹{estimated.rate}/p
+                    ({estimated.pagesPerSheet > 1
+                      ? `${estimated.pages} pages on ${estimated.printedSides} ${estimated.printedSides === 1 ? 'side' : 'sides'}`
+                      : `${estimated.pages} ${estimated.pages === 1 ? 'page' : 'pages'}`} × {estimated.copies} {estimated.copies === 1 ? 'copy' : 'copies'} @ ₹{estimated.rate}/{estimated.pagesPerSheet > 1 ? 'side' : 'p'}
                     {estimated.bindingCost > 0 ? ` + ₹${estimated.bindingCost} binding` : ''}
                     {estimated.urgentCost > 0 ? ` + ₹${estimated.urgentCost} urgent` : ''}
                     {estimated.discount > 0 ? ` - ₹${estimated.discount} discount` : ''})

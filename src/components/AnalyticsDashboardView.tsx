@@ -65,7 +65,7 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
   const totalPagesPrinted = useMemo(
     () =>
       activeOrders.reduce(
-        (sum, o) => sum + Number(o.page_count || 0) * Number(o.options?.copies || 1),
+        (sum, o) => sum + Number(o.price_breakdown?.printed_sides ?? o.page_count ?? 0) * Number(o.options?.copies || 1),
         0
       ),
     [activeOrders]

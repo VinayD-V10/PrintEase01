@@ -5,7 +5,7 @@ import { isSupabaseConfigured } from '../config';
 import { checkDbWrite, logDbWrite, isStrictPersistence, PersistenceError } from '../dbWrite';
 import { optionalAuth, requireAuth, requireOwner, AuthenticatedRequest } from '../middleware/auth';
 import { orderLookupRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
-import { calculateOrderPrice } from '../pricing';
+import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '../pricing';
 import { getActivePricing } from './pricing';
 import { getServerUploadedFileMeta } from './upload';
 import { backupOrderPaymentsBeforeOrderDelete } from './payments';
@@ -235,21 +235,27 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
       return;
     }
 
-    const safeOptions: PrintOptions = options || {
-      paper_size: 'A4',
-      color_type: 'BW',
-      side_type: 'SINGLE',
-      copies: 1,
-      orientation: 'PORTRAIT',
-      binding_type: 'NONE',
-      lamination: false,
-      urgency: 'NORMAL',
-      collection_type: 'PICKUP',
-    };
+    // Never trust options exactly as sent by the browser: keep only known values
+    const safeOptions: PrintOptions = sanitizePrintOptions(options);
+    const pageRangeError = validatePageRange(resolvedPageCount, safeOptions.page_range);
+    if (pageRangeError) {
+      res.status(400).json({ error: pageRangeError });
+      return;
+    }
+    if (safeOptions.color_type === 'MIXED') {
+      const colorRangeError = validatePageRange(resolvedPageCount, safeOptions.custom_color_pages);
+      if (!safeOptions.custom_color_pages || colorRangeError) {
+        res.status(400).json({ error: colorRangeError || 'Please choose which pages should be printed in colour.' });
+        return;
+      }
+    }
 
     // 1. Authoritative server-side price calculation using active shop pricing & server-verified page count
     const activePricing = await getActivePricing();
     const priceBreakdown = calculateOrderPrice(resolvedPageCount, safeOptions, activePricing);
+    // Store the server's own counts (never the browser's)
+    safeOptions.color_pages_count = priceBreakdown.color_pages_count;
+    safeOptions.bw_pages_count = priceBreakdown.bw_pages_count;
 
     const orderId = generateOrderId();
     const systemId = `ord_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -708,6 +714,71 @@ router.delete('/:id', requireOwner, async (req: AuthenticatedRequest, res: Respo
  * Only the verified shop owner or the customer who placed the order can view it (including pickup_code).
  * Everyone else receives 404.
  */
+// Printer speed used for ready-time estimates (pages per minute). Owner can tune with PRINT_PAGES_PER_MINUTE.
+const PAGES_PER_MINUTE = Math.max(1, Number(process.env.PRINT_PAGES_PER_MINUTE) || 20);
+const QUEUE_STATUSES = new Set(['PAID', 'RECEIVED', 'PRINTING', 'BINDING']);
+
+function orderWorkPages(o: any): number {
+  const sides = Number(o?.price_breakdown?.printed_sides ?? o?.page_count ?? 1);
+  const copies = Number(o?.options?.copies ?? 1);
+  return Math.max(1, sides) * Math.max(1, copies);
+}
+
+/**
+ * Queue position and estimated ready time for one order.
+ * Only the owner or that order's customer may ask (same rule as viewing the order).
+ */
+router.get('/:id/queue', orderLookupRateLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const rawId = String(req.params.id || '').trim();
+  const cleanId = rawId.replace(/^#/, '').trim();
+  const user = req.user!;
+  if (!rawId || !isSafeOrderId(rawId)) {
+    res.status(400).json({ error: 'Invalid order identifier.' });
+    return;
+  }
+  try {
+    const all = await fetchActiveOrders({ isOwner: true, userId: user.id, queryEmail: user.email });
+    const order = all.find((o: any) => o.id === rawId || o.order_id === cleanId);
+    if (!order || !canUserAccessOrder(order, user)) {
+      res.status(404).json({ error: `Order #${cleanId} not found.` });
+      return;
+    }
+
+    const status = String(order.order_status || '');
+    if (status === 'READY_FOR_PICKUP' || status === 'COMPLETED') {
+      res.json({ status, ready: true, ordersAhead: 0, pagesAhead: 0, estimatedReadyAt: null });
+      return;
+    }
+    // Being in a queue status (PAID → BINDING) already means the order was paid
+    if (!QUEUE_STATUSES.has(status)) {
+      res.json({ status, ready: false, inQueue: false, ordersAhead: null, pagesAhead: null, estimatedReadyAt: null });
+      return;
+    }
+
+    const myTime = new Date(order.created_at).getTime();
+    const ahead = all.filter(
+      (o: any) =>
+        o.id !== order.id &&
+        QUEUE_STATUSES.has(String(o.order_status)) &&
+        new Date(o.created_at).getTime() < myTime
+    );
+    const pagesAhead = ahead.reduce((sum: number, o: any) => sum + orderWorkPages(o), 0);
+    const minutes = Math.ceil((pagesAhead + orderWorkPages(order)) / PAGES_PER_MINUTE) + 5;
+    res.json({
+      status,
+      ready: false,
+      inQueue: true,
+      ordersAhead: ahead.length,
+      pagesAhead,
+      estimatedReadyAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+      estimatedMinutes: minutes,
+    });
+  } catch (err: any) {
+    console.error('[ORDER_QUEUE_ERROR]', err);
+    res.status(err?.status === 503 ? 503 : 500).json({ error: 'Could not check the queue right now.' });
+  }
+});
+
 router.get('/:id', orderLookupRateLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const rawId = String(req.params.id || '').trim();
   const cleanId = rawId.replace(/^#/, '').trim();
