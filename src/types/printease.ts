@@ -36,6 +36,10 @@ export interface PrintOptions {
   custom_color_pages?: string;
   color_pages_count?: number;
   bw_pages_count?: number;
+  /** Pages to print, e.g. "1-5, 8". Empty = all pages */
+  page_range?: string;
+  /** 1, 2 or 4 document pages printed on each side of paper */
+  pages_per_sheet?: 1 | 2 | 4;
 }
 
 export interface PricingSettings {
@@ -53,7 +57,14 @@ export interface PricingSettings {
 export type PageCountSource = 'exact' | 'estimated' | 'image';
 
 export interface PriceBreakdown {
+  /** Number of pages being printed (selected pages) */
   page_count: number;
+  /** Total pages in the uploaded document */
+  document_pages?: number;
+  selected_pages?: number;
+  pages_per_sheet?: number;
+  /** Sides of paper actually printed per copy (after pages-per-sheet) */
+  printed_sides?: number;
   copies: number;
   sheets_per_copy: number;
   total_sheets: number;
