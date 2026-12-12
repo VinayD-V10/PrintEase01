@@ -28,6 +28,7 @@ import type { PrintOptions, PricingSettings, Order, User, ShopStatusInfo, Retent
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { parsePageRange, formatPageRange } from '../utils/pageRange';
 import { calculateOrderPrice, validatePageRange } from '../utils/pricing';
+import { PICKUP_SLOT_OPTIONS, isPickupSlotAvailable } from '../utils/pickup';
 import { apiFetch } from '../config/api';
 
 interface Props {
@@ -81,6 +82,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
     custom_color_pages: '',
     page_range: '',
     pages_per_sheet: 1,
+    pickup_slot: 'ASAP',
   });
   // 'all' pages or a 'custom' selection like "1-5, 8"
   const [pageMode, setPageMode] = useState<'all' | 'custom'>('all');
@@ -125,7 +127,11 @@ export const UploadAndConfigure: React.FC<Props> = ({
       const saved = localStorage.getItem('printease_order_draft');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.options) setOptions(parsed.options);
+        if (parsed.options) {
+          setOptions(parsed.options);
+          // "Repeat" / reload: keep the chosen pages selected
+          if (String(parsed.options.page_range || '').trim()) setPageMode('custom');
+        }
         if (parsed.customerName) setCustomerName(parsed.customerName);
         if (parsed.customerEmail) setCustomerEmail(parsed.customerEmail);
         if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
@@ -374,6 +380,8 @@ export const UploadAndConfigure: React.FC<Props> = ({
       ...options,
       page_range: pageMode === 'custom' ? (options.page_range || '').trim() : '',
       pages_per_sheet: options.pages_per_sheet || 1,
+      pickup_slot:
+        options.pickup_slot && isPickupSlotAvailable(options.pickup_slot) ? options.pickup_slot : 'ASAP',
       color_pages_count: options.color_type === 'MIXED' ? colorCount : undefined,
       bw_pages_count: options.color_type === 'MIXED' ? bwCount : undefined,
     };
@@ -985,6 +993,39 @@ export const UploadAndConfigure: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* Pickup time */}
+          <div className="mt-3.5 sm:mt-4 border border-slate-200 rounded-2xl p-4 bg-slate-50/50">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
+              When will you pick it up?
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {PICKUP_SLOT_OPTIONS.map((slot) => {
+                const available = isPickupSlotAvailable(slot.id);
+                const selected = (options.pickup_slot || 'ASAP') === slot.id;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    disabled={!available}
+                    onClick={() => setOptions({ ...options, pickup_slot: slot.id })}
+                    className={`min-h-[44px] p-2.5 rounded-xl border text-xs font-bold transition-all flex items-center justify-center text-center ${
+                      !available
+                        ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed line-through'
+                        : selected
+                          ? 'border-[#C48B28] bg-[#C48B28] text-[#FFF5E1] shadow-sm cursor-pointer'
+                          : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28] cursor-pointer'
+                    }`}
+                  >
+                    {slot.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[11px] font-medium text-slate-500">
+              The shop prints orders that are needed sooner first.
+            </p>
           </div>
 
           {/* Add-on Panel: Selective Page Color Printing (e.g. Pages 1, 2, 3, 5 Color, 4 B&W) */}
