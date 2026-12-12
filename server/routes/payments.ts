@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { logDbWrite } from '../dbWrite';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -593,7 +594,8 @@ async function persistTransactionPermanently(
           .update(legacyPayload)
           .eq('id', existingRowId);
         if (legUpdErr) {
-          console.warn('[SUPABASE_PAYMENT_UPDATE_WARNING]', legUpdErr.message);
+          logDbWrite('payments', 'update', extUpdErr);
+          logDbWrite('payments', 'update-legacy', legUpdErr);
         }
       }
     } else {
@@ -610,12 +612,13 @@ async function persistTransactionPermanently(
           created_at: saved.created_at,
         });
         if (legInsErr) {
-          console.warn('[SUPABASE_PAYMENT_INSERT_WARNING]', legInsErr.message);
+          logDbWrite('payments', 'insert', extInsErr);
+          logDbWrite('payments', 'insert-legacy', legInsErr);
         }
       }
     }
-  } catch (err) {
-    console.warn('[SUPABASE_PAYMENT_PERSIST_WARNING]', err);
+  } catch (err: any) {
+    logDbWrite('payments', 'persist', { message: err?.message || String(err), code: err?.code });
   }
 
   return saved;
@@ -995,7 +998,7 @@ async function updateLinkedOrderStatus(params: {
             ? existingOrder.order_status
             : 'PAID';
 
-          const { data: savedOrder } = await supabase
+          const { data: savedOrder, error: paidUpdErr } = await supabase
             .from('orders')
             .update({
               payment_status: 'PAID',
@@ -1008,6 +1011,7 @@ async function updateLinkedOrderStatus(params: {
             .eq('id', existingOrder.id)
             .select()
             .single();
+          logDbWrite('orders', 'mark-paid', paidUpdErr);
 
           if (savedOrder) {
             updatedOrder = savedOrder as Order;
