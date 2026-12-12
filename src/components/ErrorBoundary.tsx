@@ -11,6 +11,32 @@ interface State {
   errorInfo: ErrorInfo | null;
 }
 
+const RELOAD_KEY = 'printease_version_reload_at';
+
+/** True for the error a browser gives when an old page asks for a file replaced by a new deploy. */
+export function isStaleVersionError(error: unknown): boolean {
+  const message = String((error as any)?.message || error || '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Loading chunk .* failed/i.test(
+    message
+  );
+}
+
+/**
+ * Reload the page to pick up the newest version — at most once every 30 seconds,
+ * so a real outage can never cause an endless reload loop. Returns true if it reloads.
+ */
+export function reloadOnceForNewVersion(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+    if (Date.now() - last < 30_000) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch {
+    // storage unavailable: still try one reload
+  }
+  window.location.reload();
+  return true;
+}
+
 export class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
@@ -23,6 +49,9 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    if (isStaleVersionError(error) && reloadOnceForNewVersion()) {
+      return; // a newer version of the site was deployed; reloading quietly
+    }
     console.error('[PrintEase ErrorBoundary] Uncaught runtime exception caught:', error, errorInfo);
     this.setState({ errorInfo });
   }
