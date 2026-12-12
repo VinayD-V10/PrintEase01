@@ -39,6 +39,7 @@ interface Props {
   onAuthSuccess: (user: User, token: string, targetPortal: 'customer' | 'shopkeeper') => void;
   onCancel?: () => void;
   onOpenLegalPage?: (page: LegalPageId) => void;
+  onOpenPriceCalculator?: () => void;
 }
 
 export const AuthScreen: React.FC<Props> = ({
@@ -46,6 +47,7 @@ export const AuthScreen: React.FC<Props> = ({
   onAuthSuccess,
   onCancel,
   onOpenLegalPage,
+  onOpenPriceCalculator,
 }) => {
   // Normalize initial mode
   const normalizedInitial =
@@ -2011,6 +2013,20 @@ export const AuthScreen: React.FC<Props> = ({
 
         {/* Footer info, Legal/Contact Links & Dev-Only Backend Config trigger */}
         <div className="mt-6 px-2 space-y-2.5 text-[11px] text-[#5A3C0B]/75">
+          {onOpenPriceCalculator && (
+            <div className="flex justify-center">
+              <a
+                href="/price-calculator"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenPriceCalculator();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#C48B28]/15 hover:bg-[#C48B28]/25 px-3.5 py-1.5 text-xs font-bold text-[#422C09] transition-colors"
+              >
+                Check print prices first →
+              </a>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-semibold">
             {(
               [
