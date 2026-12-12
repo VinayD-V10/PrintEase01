@@ -19,6 +19,14 @@ export type BindingType = 'NONE' | 'SPIRAL' | 'STAPLE';
 export type UrgencyType = 'NORMAL' | 'URGENT';
 export type CollectionType = 'PICKUP' | 'DELIVERY';
 export type RetentionChoice = 'SEVEN_DAYS' | 'PERMANENT' | 'IMMEDIATE_AFTER_PICKUP';
+export type PickupSlot = 'ASAP' | 'BEFORE_11' | 'BEFORE_13' | 'BEFORE_16' | 'BEFORE_19' | 'TOMORROW';
+
+export interface OrderFeedback {
+  order_id: string;
+  rating: number;
+  comment?: string | null;
+  created_at: string;
+}
 
 export interface PrintOptions {
   paper_size: PaperSize;
@@ -40,6 +48,8 @@ export interface PrintOptions {
   page_range?: string;
   /** 1, 2 or 4 document pages printed on each side of paper */
   pages_per_sheet?: 1 | 2 | 4;
+  /** When the student wants to collect the print */
+  pickup_slot?: PickupSlot;
 }
 
 export interface PricingSettings {
