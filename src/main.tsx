@@ -1,7 +1,13 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorBoundary, reloadOnceForNewVersion } from './components/ErrorBoundary';
+
+// After a new deploy, a page that was already open may ask for a screen file that no longer
+// exists. Instead of showing an error, quietly reload once to get the new version.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadOnceForNewVersion()) event.preventDefault();
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
