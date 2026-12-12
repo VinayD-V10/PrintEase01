@@ -243,3 +243,18 @@ ALTER TABLE public.uploaded_files ADD COLUMN IF NOT EXISTS page_count_source TEX
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS page_count_source TEXT NOT NULL DEFAULT 'exact';
 ALTER TABLE public.owner_payment_settings ADD COLUMN IF NOT EXISTS qr_code_data TEXT;
 ALTER TABLE public.owner_payment_settings ADD COLUMN IF NOT EXISTS qr_code_image TEXT;
+
+-- ---------------------------------------------------------------------------
+-- Customer ratings (one per completed order). Only the server (service role) reads/writes.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.order_feedback (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id TEXT NOT NULL UNIQUE,
+  user_id UUID,
+  customer_name TEXT,
+  rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment TEXT CHECK (comment IS NULL OR char_length(comment) <= 500),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_order_feedback_created_at ON public.order_feedback(created_at DESC);
+ALTER TABLE public.order_feedback ENABLE ROW LEVEL SECURITY;
