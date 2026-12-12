@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
+import { checkDbWrite, logDbWrite, isStrictPersistence, PersistenceError } from '../dbWrite';
 import { optionalAuth, requireAuth, requireOwner, AuthenticatedRequest } from '../middleware/auth';
 import { orderLookupRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
 import { calculateOrderPrice } from '../pricing';
@@ -227,6 +228,7 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
     const resolvedFileSize = serverFile.size;
     const resolvedMimeType = serverFile.mimeType || 'application/pdf';
     const resolvedPageCount = serverFile.pageCount;
+    const resolvedPageCountSource = serverFile.pageCountSource || 'exact';
 
     if (!resolvedPageCount || resolvedPageCount < 1) {
       res.status(400).json({ error: 'Could not determine valid page count for the uploaded document.' });
@@ -286,7 +288,7 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
 
     // 2. Persist in Supabase orders table
     if (isSupabaseConfigured()) {
-      try {
+      {
         const supabase = getSupabaseAdmin();
         const { error: insertErr } = await supabase.from('orders').insert({
           id: newOrder.id,
@@ -300,6 +302,7 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
           file_size: newOrder.file_size,
           mime_type: newOrder.mime_type,
           page_count: newOrder.page_count,
+          page_count_source: resolvedPageCountSource,
           options: newOrder.options,
           price_breakdown: newOrder.price_breakdown,
           price_locked: true,
@@ -309,11 +312,8 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
           created_at: newOrder.created_at,
           updated_at: newOrder.updated_at,
         });
-        if (insertErr) {
-          console.warn('[DB_ORDER_INSERT_ERROR]', insertErr.message);
-        }
-      } catch (dbErr) {
-        console.warn('[DB_ORDER_INSERT_WARNING]', dbErr);
+        // Production: if the order can't be saved, tell the customer instead of pretending it worked
+        checkDbWrite('orders', 'insert', insertErr, 'Could not save your order. Please try again.');
       }
     }
 
@@ -322,11 +322,11 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
 
     res.status(201).json({
       success: true,
-      order: newOrder,
+      order: { ...newOrder, page_count_source: resolvedPageCountSource },
     });
   } catch (err: any) {
     console.error('[ORDER_CREATION_ERROR]', err);
-    res.status(500).json({ error: err.message || 'Failed to create order.' });
+    res.status(err?.status === 503 ? 503 : 500).json({ error: err.message || 'Failed to create order.' });
   }
 };
 
@@ -384,6 +384,11 @@ async function fetchActiveOrders(options: {
           const combined = Array.from(mergedMap.values()).sort(
             (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
           );
+          if (isStrictPersistence() && (byUserRes.error || byEmailRes.error)) {
+            const e = byUserRes.error || byEmailRes.error;
+            console.error('[ORDERS_FETCH_ERROR]', e?.code, e?.message);
+            throw new PersistenceError('Could not load orders from the database.');
+          }
           return await reconcileSupabaseOrders(supabase, combined, false);
         } else if (safeUserUuid) {
           query = query.eq('user_id', safeUserUuid);
@@ -395,6 +400,10 @@ async function fetchActiveOrders(options: {
       }
 
       const { data, error } = await query;
+      if (error && isStrictPersistence()) {
+        console.error('[ORDERS_FETCH_ERROR]', error.code, error.message);
+        throw new PersistenceError('Could not load orders from the database.');
+      }
       if (!error && data) {
         const filteredRows = data.filter(
           (row: any) =>
@@ -402,10 +411,14 @@ async function fetchActiveOrders(options: {
             !deletedOrderIds.has(String(row.id)) &&
             !deletedOrderIds.has(String(row.order_id))
         );
-        return await reconcileSupabaseOrders(supabase, filteredRows, options.isOwner);
+        return await reconcileSupabaseOrders(supabase, filteredRows, options.isOwner && !isStrictPersistence());
       }
     } catch (e) {
+      if (e instanceof PersistenceError) throw e;
       console.warn('[ORDERS_FETCH_WARNING]', e);
+      if (isStrictPersistence()) {
+        throw new PersistenceError('Could not load orders from the database.');
+      }
     }
   }
 
@@ -483,7 +496,7 @@ async function reconcileSupabaseOrders(
             ord.transaction_reference || paymentRow?.transaction_reference || mem?.transaction_reference || null,
         };
         try {
-          await supabase
+          const { error: healErr } = await supabase
             .from('orders')
             .update({
               payment_status: 'PAID',
@@ -494,6 +507,7 @@ async function reconcileSupabaseOrders(
               updated_at: new Date().toISOString(),
             })
             .eq('id', ord.id);
+          logDbWrite('orders', 'heal-paid-status', healErr);
         } catch {}
         return healed;
       }
@@ -582,13 +596,19 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
   const isOwner = user.role === 'admin' || user.role === 'staff';
   const verifiedEmail = (user.email || '').trim().toLowerCase();
 
-  const orders = await fetchActiveOrders({
-    isOwner,
-    userId: user.id,
-    queryEmail: verifiedEmail,
-  });
-
-  res.json({ orders });
+  try {
+    const orders = await fetchActiveOrders({
+      isOwner,
+      userId: user.id,
+      queryEmail: verifiedEmail,
+    });
+    res.json({ orders, loaded_at: new Date().toISOString() });
+  } catch (err: any) {
+    console.error('[ORDERS_LIST_ERROR]', err);
+    res.status(err?.status === 503 ? 503 : 500).json({
+      error: err?.message || 'Could not load orders from the server.',
+    });
+  }
 });
 
 /**
@@ -878,9 +898,10 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
             .select()
             .single();
 
+          checkDbWrite('orders', 'status-update', error, 'Could not save the new order status. Please try again.');
           if (!error && updated) {
             if (order_status === 'READY_FOR_PICKUP') {
-              await supabase.from('notifications').insert({
+              const { error: notifErr } = await supabase.from('notifications').insert({
                 id: `notif_${Date.now()}`,
                 recipient_role: 'customer',
                 recipient_email: updated.customer_email,
@@ -891,6 +912,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
                 read: false,
                 created_at: now,
               });
+              logDbWrite('notifications', 'insert', notifErr);
             }
 
             // Keep in-memory store in sync
@@ -902,12 +924,18 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
             return;
           }
         }
-      } catch (dbErr) {
+        if (isStrictPersistence()) {
+          res.status(404).json({ error: `Order #${cleanId} not found.` });
+          return;
+        }
+      } catch (dbErr: any) {
+        if (dbErr instanceof PersistenceError) throw dbErr;
         console.warn('[SUPABASE_ORDER_UPDATE_FALLBACK]', dbErr);
+        if (isStrictPersistence()) throw new PersistenceError('Could not save the new order status. Please try again.');
       }
     }
 
-    // In-memory update
+    // In-memory update (development only when the database is configured)
     const existing =
       inMemoryOrders.get(rawId) ||
       inMemoryOrders.get(cleanId) ||
@@ -930,7 +958,8 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
 
     res.status(404).json({ error: `Order #${cleanId} not found.` });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Failed to update order status.' });
+    console.error('[ORDER_STATUS_UPDATE_ERROR]', err);
+    res.status(err?.status === 503 ? 503 : 500).json({ error: err.message || 'Failed to update order status.' });
   }
 };
 
