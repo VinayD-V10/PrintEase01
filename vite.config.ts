@@ -35,9 +35,10 @@ export default defineConfig(() => {
       outDir: 'dist',
       rollupOptions: {
         output: {
-          entryFileNames: 'assets/index.js',
+          // Every deploy gets new file names, so a browser can never mix old and new files
+          entryFileNames: 'assets/index-[hash].js',
           chunkFileNames: 'assets/[name]-[hash].js',
-          assetFileNames: 'assets/[name].[ext]',
+          assetFileNames: 'assets/[name]-[hash][extname]',
         },
       },
     },
