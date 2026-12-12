@@ -6,7 +6,7 @@ import path from 'path';
 import { getSupabaseAdmin } from '../supabase';
 import { config, isSupabaseConfigured } from '../config';
 import { requireOwner, AuthenticatedRequest } from '../middleware/auth';
-import { ShopStatusInfo, ShopMode } from '../../src/types/printease';
+import { ShopStatusInfo, ShopMode, ShopHoliday } from '../../src/types/printease';
 
 const router = Router();
 
@@ -23,6 +23,32 @@ export const DEFAULT_SHOP_STATUS: ShopStatusInfo = {
   updated_at: new Date().toISOString(),
   updated_by: 'system',
 };
+
+const DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** Today's date in India as YYYY-MM-DD */
+export function indiaToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+}
+
+/** Keep only valid, upcoming holidays (max 60), sorted by date, one per day. */
+export function sanitizeHolidays(raw: unknown): ShopHoliday[] {
+  if (!Array.isArray(raw)) return [];
+  const today = indiaToday();
+  const byDate = new Map<string, ShopHoliday>();
+  for (const item of raw) {
+    const date = String((item as any)?.date || '').trim();
+    if (!DATE_REGEX.test(date) || date < today) continue;
+    const note = String((item as any)?.note || '')
+      .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+      .trim()
+      .slice(0, 80);
+    byDate.set(date, note ? { date, note } : { date });
+  }
+  return Array.from(byDate.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 60);
+}
 
 function sanitizeShopStatus(raw: Partial<ShopStatusInfo> | null | undefined, fallback: ShopStatusInfo = DEFAULT_SHOP_STATUS): ShopStatusInfo {
   const mode: ShopMode =
@@ -49,6 +75,7 @@ function sanitizeShopStatus(raw: Partial<ShopStatusInfo> | null | undefined, fal
     accepting_orders: typeof raw?.accepting_orders === 'boolean' ? raw.accepting_orders : status === 'OPEN',
     updated_at: typeof raw?.updated_at === 'string' && raw.updated_at ? raw.updated_at : new Date().toISOString(),
     updated_by: typeof raw?.updated_by === 'string' && raw.updated_by ? raw.updated_by : fallback.updated_by,
+    holidays: sanitizeHolidays(raw?.holidays !== undefined ? raw.holidays : fallback.holidays),
   };
 }
 
@@ -96,6 +123,18 @@ function evaluateCurrentShopStatus(shop: ShopStatusInfo): ShopStatusInfo {
       status: 'OPEN',
       accepting_orders: true,
       message: 'Shop is open and ready for print orders.',
+    };
+  }
+
+  // AUTO mode: closed all day on a holiday
+  const todayHoliday = (clean.holidays || []).find((h) => h.date === indiaToday()) || null;
+  if (todayHoliday) {
+    return {
+      ...clean,
+      status: 'CLOSED',
+      accepting_orders: false,
+      holiday_today: todayHoliday,
+      message: `Shop is closed today${todayHoliday.note ? ` (${todayHoliday.note})` : ' for a holiday'}. Orders open on the next working day.`,
     };
   }
 
@@ -281,6 +320,50 @@ router.put('/', requireOwner, async (req: AuthenticatedRequest, res: Response) =
     res.json({ success: true, shop_status: evaluatedNext });
   } catch (err: any) {
     res.status(err?.status === 503 ? 503 : 500).json({ error: err.message || 'Could not update shop status. Please try again.' });
+  }
+});
+
+/**
+ * PUT /api/shop-status/holidays
+ * Owner: replace the list of holiday dates. Saved separately so changing hours never wipes holidays.
+ */
+router.put('/holidays', requireOwner, async (req: AuthenticatedRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const raw = req.body?.holidays;
+    if (!Array.isArray(raw) || raw.length > 200) {
+      res.status(400).json({ error: 'Send a list of holiday dates.' });
+      return;
+    }
+    const holidays = sanitizeHolidays(raw);
+    const updated_at = new Date().toISOString();
+
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseAdmin();
+      const { data: rows } = await supabase
+        .from('shop_settings')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (Array.isArray(rows) && rows.length > 0) {
+        const { error } = await supabase
+          .from('shop_settings')
+          .update({ holidays, updated_at, updated_by: req.user?.email || 'owner' })
+          .in('id', rows.map((r: any) => r.id));
+        checkDbWrite('shop_settings', 'holidays', error, 'Could not save the holidays. Please try again.');
+        inMemoryShopStatus = sanitizeShopStatus({ ...rows[0], holidays, updated_at }, inMemoryShopStatus);
+      } else {
+        const base = { ...inMemoryShopStatus, holidays, updated_at };
+        const { error } = await supabase.from('shop_settings').insert({ id: 'default_shop', ...base, holiday_today: undefined });
+        checkDbWrite('shop_settings', 'holidays', error, 'Could not save the holidays. Please try again.');
+        inMemoryShopStatus = sanitizeShopStatus(base, inMemoryShopStatus);
+      }
+    } else {
+      inMemoryShopStatus = sanitizeShopStatus({ ...inMemoryShopStatus, holidays, updated_at }, inMemoryShopStatus);
+    }
+    writeCachedShopStatus(inMemoryShopStatus);
+    res.json({ success: true, shop_status: evaluateCurrentShopStatus(inMemoryShopStatus) });
+  } catch (err: any) {
+    res.status(err?.status === 503 ? 503 : 500).json({ error: err?.status === 503 ? err.message : 'Could not save the holidays.' });
   }
 });
 
