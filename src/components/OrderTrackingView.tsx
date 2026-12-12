@@ -18,6 +18,7 @@ import {
 import { Order, OrderStatus } from '../types/printease';
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { apiFetch } from '../config/api';
+import { QueueStatusBadge } from './QueueStatusBadge';
 
 interface Props {
   initialOrderId?: string;
@@ -205,6 +206,8 @@ export const OrderTrackingView: React.FC<Props> = ({
           </div>
 
           <div className="p-6 sm:p-8 space-y-8">
+            <QueueStatusBadge orderId={order.order_id} orderStatus={order.order_status} />
+
             {/* Visual Stepper Timeline */}
             <div>
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-4">
