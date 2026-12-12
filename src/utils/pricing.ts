@@ -145,6 +145,7 @@ const BINDING_TYPES = ['NONE', 'SPIRAL', 'STAPLE'];
 const URGENCY_TYPES = ['NORMAL', 'URGENT'];
 const COLLECTION_TYPES = ['PICKUP', 'DELIVERY'];
 const RETENTION_CHOICES = ['SEVEN_DAYS', 'PERMANENT', 'IMMEDIATE_AFTER_PICKUP'];
+export const PICKUP_SLOTS = ['ASAP', 'BEFORE_11', 'BEFORE_13', 'BEFORE_16', 'BEFORE_19', 'TOMORROW'] as const;
 
 function pick<T extends string>(value: unknown, allowed: string[], fallback: T): T {
   const v = String(value ?? '').toUpperCase();
@@ -180,5 +181,6 @@ export function sanitizePrintOptions(raw: unknown): PrintOptions {
     custom_color_pages: cleanText(o.custom_color_pages, 300),
     page_range: cleanText(o.page_range, 300),
     pages_per_sheet: normalizePagesPerSheet(o.pages_per_sheet),
+    pickup_slot: pick(o.pickup_slot, [...PICKUP_SLOTS], 'ASAP'),
   };
 }

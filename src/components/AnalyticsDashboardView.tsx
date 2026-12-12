@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Order, PricingSettings } from '../types/printease';
+import { RatingsSummaryCard } from './RatingsSummaryCard';
 import {
   getOrderTotal,
   isOrderPaid,
@@ -270,6 +271,9 @@ export const AnalyticsDashboardView: React.FC<Props> = ({
           </span>
         </div>
       </div>
+
+      {/* Customer ratings */}
+      <RatingsSummaryCard />
 
       {/* Analytics Breakdown & Base Rate Editor */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

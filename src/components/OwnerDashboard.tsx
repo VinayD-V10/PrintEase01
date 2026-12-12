@@ -27,6 +27,7 @@ import {
 import { ShopStatusControlModal } from './ShopStatusControlModal';
 import { apiFetch } from '../config/api';
 import { SHOP_INFO } from '../config/shop';
+import { pickupDeadlineMs, pickupSlotLabel } from '../utils/pickup';
 
 /** Free WhatsApp link (wa.me) with a ready-made message — opens the owner's own WhatsApp, no API needed. */
 function buildWhatsAppLink(order: Order): string | null {
@@ -75,6 +76,8 @@ export const OwnerDashboard: React.FC<Props> = ({
   const [activeTab, setActiveTab] = useState<'queue' | 'pricing' | 'reports' | 'audit'>('queue');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  // 'newest' = latest orders first; 'pickup' = orders needed soonest first
+  const [sortMode, setSortMode] = useState<'newest' | 'pickup'>('newest');
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [showShopStatusModal, setShowShopStatusModal] = useState(false);
 
@@ -262,7 +265,13 @@ export const OwnerDashboard: React.FC<Props> = ({
 
   // Filtered orders
   const filteredOrders = orders.filter((o) => {
-    if (filterStatus !== 'ALL') {
+    // Unpaid orders that were auto-cancelled only show under "Cancelled"
+    if (filterStatus === 'CANCELLED') {
+      if (o.order_status !== 'CANCELLED') return false;
+    } else if (o.order_status === 'CANCELLED') {
+      return false;
+    }
+    if (filterStatus !== 'ALL' && filterStatus !== 'CANCELLED') {
       if (filterStatus === 'NEW_PAID' && o.order_status !== 'PAID' && o.order_status !== 'RECEIVED')
         return false;
       if (filterStatus === 'PRINTING' && o.order_status !== 'PRINTING' && o.order_status !== 'BINDING')
@@ -282,6 +291,14 @@ export const OwnerDashboard: React.FC<Props> = ({
     }
     return true;
   });
+  if (sortMode === 'pickup') {
+    const done = (o: Order) => (o.order_status === 'COMPLETED' ? 2 : o.order_status === 'READY_FOR_PICKUP' ? 1 : 0);
+    filteredOrders.sort(
+      (a, b) =>
+        done(a) - done(b) ||
+        pickupDeadlineMs(a.options?.pickup_slot, a.created_at) - pickupDeadlineMs(b.options?.pickup_slot, b.created_at)
+    );
+  }
 
   return (
     <div className="space-y-8 mb-16">
@@ -403,6 +420,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                 { id: 'PRINTING', label: 'Printing' },
                 { id: 'READY', label: 'Ready' },
                 { id: 'COMPLETED', label: 'Completed' },
+                { id: 'CANCELLED', label: 'Cancelled' },
               ].map((filter) => (
                 <button
                   key={filter.id}
@@ -416,6 +434,14 @@ export const OwnerDashboard: React.FC<Props> = ({
                   {filter.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setSortMode(sortMode === 'newest' ? 'pickup' : 'newest')}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer border border-[#C48B28]/50 text-[#422C09] bg-[#C48B28]/10 hover:bg-[#C48B28]/20"
+                title="Change the order of the list"
+              >
+                Sort: {sortMode === 'newest' ? 'Newest first' : 'Pickup time'}
+              </button>
             </div>
           </div>
 
@@ -518,6 +544,11 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span className="text-[#C48B28] font-semibold text-[11px] block">
                               {order.page_count} Pages ({order.options.copies} {order.options.copies === 1 ? 'Copy' : 'Copies'})
                             </span>
+                            {order.options.pickup_slot && order.options.pickup_slot !== 'ASAP' && (
+                              <span className="block text-[11px] font-black text-white bg-[#422C09] px-2 py-0.5 rounded-md mt-1">
+                                Wanted: {pickupSlotLabel(order.options.pickup_slot)}
+                              </span>
+                            )}
                             {order.options.page_range && (
                               <span className="block text-[11px] font-black text-[#422C09] bg-[#C48B28]/15 px-2 py-0.5 rounded-md mt-1">
                                 Print only pages: {order.options.page_range}

@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
 import { checkDbWrite, logDbWrite, isStrictPersistence, PersistenceError } from '../dbWrite';
 import { optionalAuth, requireAuth, requireOwner, AuthenticatedRequest } from '../middleware/auth';
-import { orderLookupRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
+import { orderLookupRateLimiter, queueRateLimiter, feedbackRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
 import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '../pricing';
 import { getActivePricing } from './pricing';
 import { getServerUploadedFileMeta } from './upload';
@@ -107,7 +107,54 @@ export async function purgeExpiredOrders(force = false): Promise<number> {
     }
   }
 
+  await cancelStaleUnpaidOrders(now);
+
   return purgedCount;
+}
+
+// Unpaid orders are cancelled automatically after this many hours (owner can change with UNPAID_CANCEL_HOURS)
+export const UNPAID_CANCEL_HOURS = Math.max(1, Number(process.env.UNPAID_CANCEL_HOURS) || 24);
+const UNPAID_CANCEL_NOTE = `Cancelled automatically: not paid within ${UNPAID_CANCEL_HOURS} hours.`;
+
+/** Marks orders that were never paid as CANCELLED so they stop cluttering the owner's list. */
+export async function cancelStaleUnpaidOrders(now = Date.now()): Promise<number> {
+  const cutoffMs = now - UNPAID_CANCEL_HOURS * 60 * 60 * 1000;
+  const cutoffIso = new Date(cutoffMs).toISOString();
+  const nowIso = new Date(now).toISOString();
+  let cancelled = 0;
+
+  for (const order of new Set(inMemoryOrders.values())) {
+    if (
+      order.order_status === 'PENDING_PAYMENT' &&
+      order.payment_status !== 'PAID' &&
+      new Date(order.created_at).getTime() < cutoffMs
+    ) {
+      order.order_status = 'CANCELLED';
+      order.status_note = UNPAID_CANCEL_NOTE;
+      order.updated_at = nowIso;
+      cancelled += 1;
+    }
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from('orders')
+        .update({ order_status: 'CANCELLED', status_note: UNPAID_CANCEL_NOTE, updated_at: nowIso })
+        .eq('order_status', 'PENDING_PAYMENT')
+        .neq('payment_status', 'PAID')
+        .lt('created_at', cutoffIso)
+        .select('order_id');
+      if (error) console.warn('[AUTO_CANCEL_UNPAID_WARNING]', error.message);
+      else cancelled = Math.max(cancelled, Array.isArray(data) ? data.length : 0);
+    } catch (err) {
+      console.warn('[AUTO_CANCEL_UNPAID_WARNING]', err);
+    }
+  }
+
+  if (cancelled > 0) console.log(`[AUTO_CANCEL_UNPAID] cancelled ${cancelled} unpaid order(s)`);
+  return cancelled;
 }
 
 export function getInMemoryOrderById(orderId: string): Order | null {
@@ -714,6 +761,150 @@ router.delete('/:id', requireOwner, async (req: AuthenticatedRequest, res: Respo
  * Only the verified shop owner or the customer who placed the order can view it (including pickup_code).
  * Everyone else receives 404.
  */
+// ---------------------------------------------------------------------------
+// Ratings: a customer can rate a COMPLETED order once (1-5 stars + optional comment)
+// ---------------------------------------------------------------------------
+const inMemoryFeedback: Map<string, { order_id: string; user_id: string | null; customer_name: string; rating: number; comment: string | null; created_at: string }> = new Map();
+
+function cleanFeedbackComment(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const text = String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, 500) : null;
+}
+
+async function findFeedback(orderId: string) {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('order_feedback')
+      .select('order_id, rating, comment, created_at')
+      .eq('order_id', orderId)
+      .maybeSingle();
+    if (error) {
+      if (isStrictPersistence()) throw new PersistenceError('Could not load the rating right now.');
+      console.warn('[FEEDBACK_READ_WARNING]', error.message);
+    } else if (data) {
+      return data;
+    }
+  }
+  const mem = inMemoryFeedback.get(orderId);
+  return mem ? { order_id: mem.order_id, rating: mem.rating, comment: mem.comment, created_at: mem.created_at } : null;
+}
+
+/** Owner: average rating + latest comments. */
+router.get('/feedback-summary', requireOwner, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    let rows: any[] = [];
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseAdmin();
+      const { data, error } = await supabase
+        .from('order_feedback')
+        .select('order_id, customer_name, rating, comment, created_at')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) throw new PersistenceError('Could not load ratings right now.');
+      rows = data || [];
+    } else {
+      rows = Array.from(inMemoryFeedback.values()).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    }
+    const count = rows.length;
+    const average = count ? Math.round((rows.reduce((s, r) => s + Number(r.rating || 0), 0) / count) * 10) / 10 : null;
+    const stars = [1, 2, 3, 4, 5].map((n) => rows.filter((r) => Number(r.rating) === n).length);
+    res.json({
+      count,
+      average,
+      stars,
+      recent: rows.slice(0, 10).map((r) => ({
+        order_id: r.order_id,
+        customer_name: String(r.customer_name || '').split(' ')[0] || 'Student',
+        rating: r.rating,
+        comment: r.comment,
+        created_at: r.created_at,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[FEEDBACK_SUMMARY_ERROR]', err);
+    res.status(err?.status === 503 ? 503 : 500).json({ error: 'Could not load ratings right now.' });
+  }
+});
+
+async function loadAccessibleOrder(req: AuthenticatedRequest, res: Response): Promise<Order | null> {
+  const rawId = String(req.params.id || '').trim();
+  const cleanId = rawId.replace(/^#/, '').trim();
+  const user = req.user!;
+  if (!rawId || !isSafeOrderId(rawId)) {
+    res.status(400).json({ error: 'Invalid order identifier.' });
+    return null;
+  }
+  const all = await fetchActiveOrders({ isOwner: true, userId: user.id, queryEmail: user.email });
+  const order = all.find((o: any) => o.id === rawId || o.order_id === cleanId);
+  if (!order || !canUserAccessOrder(order, user)) {
+    res.status(404).json({ error: `Order #${cleanId} not found.` });
+    return null;
+  }
+  return order;
+}
+
+router.get('/:id/feedback', requireAuth, feedbackRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const order = await loadAccessibleOrder(req, res);
+    if (!order) return;
+    res.json({ feedback: await findFeedback(order.order_id) });
+  } catch (err: any) {
+    res.status(err?.status === 503 ? 503 : 500).json({ error: 'Could not load the rating right now.' });
+  }
+});
+
+router.post('/:id/feedback', requireAuth, feedbackRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    if (user.role === 'admin' || user.role === 'staff') {
+      res.status(403).json({ error: 'Only the customer can rate an order.' });
+      return;
+    }
+    const order = await loadAccessibleOrder(req, res);
+    if (!order) return;
+    if (order.order_status !== 'COMPLETED') {
+      res.status(400).json({ error: 'You can rate your order after you pick it up.' });
+      return;
+    }
+    const rating = Number(req.body?.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      res.status(400).json({ error: 'Please choose 1 to 5 stars.' });
+      return;
+    }
+    if (await findFeedback(order.order_id)) {
+      res.status(409).json({ error: 'You have already rated this order. Thank you!' });
+      return;
+    }
+    const row = {
+      order_id: order.order_id,
+      user_id: toNullableUuid(user.id),
+      customer_name: String(order.customer_name || '').slice(0, 100),
+      rating,
+      comment: cleanFeedbackComment(req.body?.comment),
+      created_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseAdmin();
+      const { error } = await supabase.from('order_feedback').insert(row);
+      if (error && /duplicate|unique/i.test(error.message || '')) {
+        res.status(409).json({ error: 'You have already rated this order. Thank you!' });
+        return;
+      }
+      checkDbWrite('order_feedback', 'insert', error, 'Could not save your rating. Please try again.');
+    }
+    inMemoryFeedback.set(order.order_id, row);
+    res.status(201).json({
+      success: true,
+      feedback: { order_id: row.order_id, rating: row.rating, comment: row.comment, created_at: row.created_at },
+    });
+  } catch (err: any) {
+    console.error('[FEEDBACK_SAVE_ERROR]', err);
+    res.status(err?.status === 503 ? 503 : 500).json({ error: err?.status === 503 ? err.message : 'Could not save your rating.' });
+  }
+});
+
 // Printer speed used for ready-time estimates (pages per minute). Owner can tune with PRINT_PAGES_PER_MINUTE.
 const PAGES_PER_MINUTE = Math.max(1, Number(process.env.PRINT_PAGES_PER_MINUTE) || 20);
 const QUEUE_STATUSES = new Set(['PAID', 'RECEIVED', 'PRINTING', 'BINDING']);
@@ -728,7 +919,7 @@ function orderWorkPages(o: any): number {
  * Queue position and estimated ready time for one order.
  * Only the owner or that order's customer may ask (same rule as viewing the order).
  */
-router.get('/:id/queue', orderLookupRateLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/queue', requireAuth, queueRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
   const rawId = String(req.params.id || '').trim();
   const cleanId = rawId.replace(/^#/, '').trim();
   const user = req.user!;

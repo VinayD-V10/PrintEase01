@@ -23,3 +23,26 @@ export function canUserAccessOrder(order: any, user: AuthUser): boolean {
   }
   return false;
 }
+
+/**
+ * Queue-time polling limiter: counted per logged-in user (not per IP), because many students
+ * share one campus Wi-Fi IP. Must run AFTER requireAuth so req.user is set.
+ */
+export const queueRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: any) => `user:${String(req.user?.id || req.user?.email || 'anon')}`,
+  message: { error: 'Too many requests. Please wait a minute and try again.' },
+});
+
+/** Feedback limiter (per user): stops spam submissions. */
+export const feedbackRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: any) => `user:${String(req.user?.id || req.user?.email || 'anon')}`,
+  message: { error: 'Too many requests. Please wait a few minutes and try again.' },
+});
