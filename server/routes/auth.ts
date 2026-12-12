@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { logDbWrite } from '../dbWrite';
 import crypto from 'crypto';
 import { rateLimit } from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
@@ -415,7 +416,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
     const userRole: UserRole = isOwner ? 'admin' : 'customer';
     const userName = authUser.user_metadata?.name || (isOwner ? 'PrintEase Owner' : cleanEmail.split('@')[0]);
 
-    const { data: profile } = await adminSupabase
+    const { data: profile, error: profileErr } = await adminSupabase
       .from('users')
       .upsert(
         {
@@ -431,6 +432,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
       )
       .select()
       .single();
+    logDbWrite('users', 'upsert-profile', profileErr);
 
     const user: User = {
       id: authUser.id,
@@ -733,7 +735,7 @@ router.post('/signup', authRateLimiter, async (req: Request, res: Response) => {
     }
 
     if (data.user && !isExistingAccount) {
-      await adminSupabase.from('users').upsert({
+      const { error: signupProfileErr } = await adminSupabase.from('users').upsert({
         id: data.user.id,
         email: cleanEmail,
         name: name.trim(),
@@ -741,6 +743,7 @@ router.post('/signup', authRateLimiter, async (req: Request, res: Response) => {
         role: 'customer',
         status: 'active',
       });
+      logDbWrite('users', 'insert-signup-profile', signupProfileErr);
     }
 
     res.json({
