@@ -1416,6 +1416,14 @@ export const createStandardOrderHandler = async (req: AuthenticatedRequest, res:
       return;
     }
 
+    if (String(linkedOrder.order_status || '').toUpperCase() === 'CANCELLED') {
+      res.status(409).json({
+        success: false,
+        error: 'This order was cancelled because it was not paid in time. Please place a new order.',
+      });
+      return;
+    }
+
     // ALWAYS use the server-calculated price; completely ignore any amount sent by the browser
     const serverTotalRupees = Number(linkedOrder.price_breakdown?.final_total || 0);
     const serverAmountPaise = Math.round(serverTotalRupees * 100);
@@ -1648,6 +1656,11 @@ router.post('/create-gateway-order', optionalAuth, async (req: AuthenticatedRequ
 
     if (String(linkedOrder.payment_status || '').toUpperCase() === 'PAID') {
       res.status(409).json({ error: 'This order is already paid.' });
+      return;
+    }
+
+    if (String(linkedOrder.order_status || '').toUpperCase() === 'CANCELLED') {
+      res.status(409).json({ error: 'This order was cancelled because it was not paid in time. Please place a new order.' });
       return;
     }
 
