@@ -11,6 +11,7 @@ import {
 import { Order, User } from '../types/printease';
 import { QueueStatusBadge } from './QueueStatusBadge';
 import { OrderRating } from './OrderRating';
+import { useT } from '../i18n';
 import { pickupSlotLabel } from '../utils/pickup';
 
 // Must match the server's UNPAID_CANCEL_HOURS default
@@ -36,6 +37,7 @@ export const CustomerOrdersView: React.FC<Props> = ({
   onNewPrint,
   onPayOrder,
 }) => {
+  const { t } = useT();
   const handleRepeatPrint = (order: Order) => {
     try {
       const draft = {
@@ -50,8 +52,19 @@ export const CustomerOrdersView: React.FC<Props> = ({
               original_name: order.file_name,
               mime_type: order.mime_type,
               file_size: order.file_size,
-              page_count: order.page_count,
+              page_count: order.options.extra_files?.length
+                ? Math.max(1, order.page_count - order.options.extra_files.reduce((sum, f) => sum + f.page_count, 0))
+                : order.page_count,
             },
+        extraFiles: order.file_deleted
+          ? []
+          : (order.options.extra_files || []).map((f) => ({
+              file_id: f.file_id,
+              original_name: f.file_name,
+              file_size: f.file_size || 0,
+              mime_type: f.mime_type || 'application/octet-stream',
+              page_count: f.page_count,
+            })),
       };
       localStorage.setItem('printease_order_draft', JSON.stringify(draft));
     } catch (e) {
@@ -142,7 +155,7 @@ export const CustomerOrdersView: React.FC<Props> = ({
                           : 'bg-[#C48B28]/20 text-[#422C09]'
                       }`}
                     >
-                      {String(effectiveOrderStatus || '').replace(/_/g, ' ')}
+                      {t(`status.${effectiveOrderStatus}`)}
                     </span>
                     <span className="text-xs text-slate-400">
                       • {new Date(order.created_at).toLocaleDateString('en-IN', {
@@ -206,6 +219,9 @@ export const CustomerOrdersView: React.FC<Props> = ({
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate max-w-full sm:max-w-md">
                       {order.file_name}
+                      {order.options.extra_files?.length ? (
+                        <span className="text-slate-500 font-semibold"> + {order.options.extra_files.length} more {order.options.extra_files.length === 1 ? 'file' : 'files'}</span>
+                      ) : null}
                     </div>
 
                     <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1">
