@@ -89,7 +89,7 @@ export const WorkflowBanner: React.FC<Props> = ({ onStartUpload, onTrackOrder })
               </div>
               <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white/5 border border-white/5 font-bold text-emerald-300">
                 <Hash className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Get Atomic Order ID (e.g. PE48291)</span>
+                <span>Get Atomic Order ID (e.g. PE482915)</span>
               </div>
             </div>
           </div>
