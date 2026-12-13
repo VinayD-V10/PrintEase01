@@ -781,6 +781,7 @@ export default function App() {
       } catch {}
     }
     localStorage.removeItem('printease_token');
+    localStorage.removeItem('printease_refresh_token');
     localStorage.removeItem('printease_order_draft');
     saveClientCurrentUser(null);
     setCurrentUser(null);
