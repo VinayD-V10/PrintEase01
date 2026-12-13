@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, CheckCircle2, Users } from 'lucide-react';
 import { apiFetch } from '../config/api';
+import { useT } from '../i18n';
 
 interface QueueInfo {
   ready: boolean;
@@ -18,6 +19,7 @@ export const QueueStatusBadge: React.FC<{ orderId: string; orderStatus?: string;
   compact = false,
 }) => {
   const [info, setInfo] = useState<QueueInfo | null>(null);
+  const { t } = useT();
   const active = QUEUE_STATUSES.includes(String(orderStatus || ''));
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export const QueueStatusBadge: React.FC<{ orderId: string; orderStatus?: string;
     return (
       <div className={`${base} bg-emerald-50 text-emerald-800 border-emerald-200`}>
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>Ready for pickup! Show your pickup code at the counter.</span>
+        <span>{t('queue.ready')}</span>
       </div>
     );
   }
@@ -67,7 +69,8 @@ export const QueueStatusBadge: React.FC<{ orderId: string; orderStatus?: string;
     <div className={`${base} bg-[#C48B28]/10 text-[#422C09] border-[#C48B28]/30`}>
       {ahead > 0 ? <Users className="w-4 h-4 shrink-0 text-[#C48B28]" /> : <Clock className="w-4 h-4 shrink-0 text-[#C48B28]" />}
       <span>
-        {ahead === 0 ? "You're next in line" : `${ahead} ${ahead === 1 ? 'order' : 'orders'} ahead of you`} • ready around {time}
+        {ahead === 0 ? t('queue.next') : ahead === 1 ? t('queue.aheadOne') : t('queue.ahead', { n: ahead })} •{' '}
+        {t('queue.readyAround', { time })}
       </span>
     </div>
   );
