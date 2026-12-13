@@ -14,7 +14,9 @@ const PAID_ORDER_STATUSES = new Set<OrderStatus>([
 
 export function isOrderPaid(order?: Partial<Order> | null): boolean {
   if (!order) return false;
-  if (order.payment_status === 'PAID') return true;
+  // The payment status from the server is the truth: printing an order does not make it paid
+  if (order.payment_status) return order.payment_status === 'PAID';
+  // Very old records without a payment status
   if (order.payment_id || order.transaction_reference) return true;
   if (order.order_status && PAID_ORDER_STATUSES.has(order.order_status)) return true;
   return false;

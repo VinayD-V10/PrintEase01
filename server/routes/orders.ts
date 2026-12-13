@@ -1207,6 +1207,11 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
       return;
     }
 
+    // Printing / ready / completed only after the customer has really paid
+    const notPaidMessage =
+      'This order is not paid yet. You can start printing only after the customer pays.';
+    const needsPayment = PROGRESSIVE_PAID_STATUSES.has(order_status);
+
     const now = new Date().toISOString();
     const updatePayload: any = {
       order_status,
@@ -1221,7 +1226,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
         const supabase = getSupabaseAdmin();
         let targetRow: any = null;
 
-        const PRIOR_FIELDS = 'id, order_status, ready_at';
+        const PRIOR_FIELDS = 'id, order_status, ready_at, payment_status';
         const { data: byId } = await supabase
           .from('orders')
           .select(PRIOR_FIELDS)
@@ -1236,6 +1241,11 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
             .eq('order_id', cleanId)
             .maybeSingle();
           targetRow = byOrderId;
+        }
+
+        if (targetRow?.id && needsPayment && String(targetRow.payment_status || '').toUpperCase() !== 'PAID') {
+          res.status(409).json({ error: notPaidMessage });
+          return;
         }
 
         if (targetRow?.id) {
@@ -1294,6 +1304,11 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
       Array.from(inMemoryOrders.values()).find(
         (o) => o.id === rawId || o.order_id === rawId || o.order_id === cleanId || o.id === cleanId
       );
+
+    if (existing && needsPayment && existing.payment_status !== 'PAID') {
+      res.status(409).json({ error: notPaidMessage });
+      return;
+    }
 
     if (existing) {
       const next: Order = {
