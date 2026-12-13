@@ -202,13 +202,13 @@ export const OwnerDashboard: React.FC<Props> = ({
   };
 
   // Handle authorized file download with 7-day retention check and real binary verification
-  const handleDownloadFile = async (order: Order) => {
+  const handleDownloadFile = async (order: Order, extra?: { file_id: string; file_name: string }) => {
     if (order.file_deleted) {
       showNotice('error', 'This document was automatically deleted after the 7-day retention period.');
       return;
     }
-    const cleanFileId = order.file_id || order.id;
-    const targetFileName = order.file_name || 'document.pdf';
+    const cleanFileId = extra ? extra.file_id : order.file_id || order.id;
+    const targetFileName = (extra ? extra.file_name : order.file_name) || 'document.pdf';
     const downloadPath = `/api/files/download/${encodeURIComponent(cleanFileId)}?filename=${encodeURIComponent(targetFileName)}`;
 
     try {
@@ -556,7 +556,13 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span className="font-bold text-slate-900 block truncate max-w-[180px]">
                               {order.file_name}
                             </span>
+                            {(order.options.extra_files || []).map((f, i) => (
+                              <span key={f.file_id} className="font-bold text-slate-700 block truncate max-w-[180px] text-[11px]">
+                                + File {i + 2}: {f.file_name} ({f.page_count}p)
+                              </span>
+                            ))}
                             <span className="text-[#C48B28] font-semibold text-[11px] block">
+                              {order.options.extra_files?.length ? `${order.options.extra_files.length + 1} files, ` : ''}
                               {order.page_count} Pages ({order.options.copies} {order.options.copies === 1 ? 'Copy' : 'Copies'})
                             </span>
                             {order.options.pickup_slot && order.options.pickup_slot !== 'ASAP' && (
@@ -642,9 +648,22 @@ export const OwnerDashboard: React.FC<Props> = ({
                             className="w-full px-4 py-2 bg-[#C48B28] hover:bg-[#A9741D] text-[#FFF5E1] text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span>Download File</span>
+                            <span>{order.options.extra_files?.length ? 'Download File 1' : 'Download File'}</span>
                           </button>
                         )}
+                        {!order.file_deleted &&
+                          (order.options.extra_files || []).map((f, i) => (
+                            <button
+                              key={f.file_id}
+                              type="button"
+                              onClick={() => handleDownloadFile(order, f)}
+                              className="w-full px-4 py-2 bg-[#C48B28]/85 hover:bg-[#A9741D] text-[#FFF5E1] text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              title={f.file_name}
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download File {i + 2}</span>
+                            </button>
+                          ))}
 
                         {/* 2. Start Printing */}
                         {!isPrinting && !isReady && !isCompleted && (
