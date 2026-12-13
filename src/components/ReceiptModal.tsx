@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Order } from '../types/printease';
 import { SHOP_INFO } from '../config/shop';
+import { isOrderPaid } from '../utils/orderUtils';
 
 interface Props {
   order: Order;
@@ -22,6 +23,10 @@ export const ReceiptModal: React.FC<Props> = ({ order, onClose }) => {
   const handlePrint = () => {
     window.print();
   };
+
+  const paid = isOrderPaid(order);
+  // Only the UPI reference number (first part) — never the customer's UPI ID or phone stored after it
+  const paymentRef = String(order.transaction_reference || '').split('|')[0].trim() || order.payment_id || '';
 
   const formattedDate = new Date(order.created_at).toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -90,17 +95,21 @@ export const ReceiptModal: React.FC<Props> = ({ order, onClose }) => {
             </div>
             <div className="flex justify-between items-center pt-1 border-t border-slate-200">
               <span className="text-slate-500">Payment Status:</span>
-              <span className="font-bold text-emerald-700 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                PAID (Verified)
-              </span>
+              {paid ? (
+                <span className="font-bold text-emerald-700 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  PAID{order.payment_method ? ` • ${order.payment_method}` : ''}
+                </span>
+              ) : (
+                <span className="font-black text-red-600">NOT PAID</span>
+              )}
             </div>
-            <div className="flex justify-between items-center">
-              <span className="text-slate-500">Txn Reference:</span>
-              <span className="font-mono text-[10px] text-slate-600">
-                {order.transaction_reference || 'TXN_AUTH_SAFE'}
-              </span>
-            </div>
+            {paid && paymentRef && (
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Payment Ref (UTR):</span>
+                <span className="font-mono text-[11px] text-slate-700">{paymentRef}</span>
+              </div>
+            )}
           </div>
 
           {/* Itemized list */}
@@ -165,7 +174,7 @@ export const ReceiptModal: React.FC<Props> = ({ order, onClose }) => {
 
             {/* Total */}
             <div className="flex justify-between items-baseline pt-3 border-t-2 border-slate-900 text-sm">
-              <span className="font-black text-slate-900">Total Paid:</span>
+              <span className="font-black text-slate-900">{paid ? 'Total Paid:' : 'Total to Pay:'}</span>
               <span className="text-xl font-black text-slate-900">
                 ₹{order.price_breakdown.final_total}
               </span>
