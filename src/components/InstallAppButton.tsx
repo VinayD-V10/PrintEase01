@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Smartphone, X } from 'lucide-react';
+import { useT } from '../i18n';
 
 const DISMISS_KEY = 'printease_install_dismissed_at';
 const DISMISS_DAYS = 14;
@@ -32,6 +33,7 @@ export const InstallAppButton: React.FC = () => {
   const [isIos, setIsIos] = useState(false);
   const [showIosHelp, setShowIosHelp] = useState(false);
   const [hidden, setHidden] = useState(true);
+  const { t } = useT();
 
   useEffect(() => {
     if (isStandalone() || recentlyDismissed()) return;
@@ -87,7 +89,7 @@ export const InstallAppButton: React.FC = () => {
           onClick={install}
           className="inline-flex items-center gap-2 rounded-xl bg-[#FFF5E1]/10 hover:bg-[#FFF5E1]/20 border border-[#C48B28]/50 px-3.5 py-2 text-xs font-bold text-[#FFF5E1] cursor-pointer"
         >
-          <Smartphone className="w-4 h-4 text-[#C48B28]" /> Install PrintEase app on your phone
+          <Smartphone className="w-4 h-4 text-[#C48B28]" /> {t('install.button')}
         </button>
         <button
           type="button"
@@ -100,7 +102,7 @@ export const InstallAppButton: React.FC = () => {
       </div>
       {showIosHelp && (
         <p className="text-xs font-semibold text-[#FFF5E1]/85 max-w-md">
-          On iPhone: tap the Share button (square with an arrow) at the bottom of Safari, then tap "Add to Home Screen".
+          {t('install.ios')}
         </p>
       )}
     </div>

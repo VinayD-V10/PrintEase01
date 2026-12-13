@@ -19,6 +19,7 @@ import { Order, OrderStatus } from '../types/printease';
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { apiFetch } from '../config/api';
 import { QueueStatusBadge } from './QueueStatusBadge';
+import { PickupQrCode } from './PickupQrCode';
 
 interface Props {
   initialOrderId?: string;
@@ -326,7 +327,7 @@ export const OrderTrackingView: React.FC<Props> = ({
                   <div className="bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-300 shadow-2xs">
                     <span className="text-[10px] font-bold text-emerald-800 block uppercase">Pickup PIN</span>
                     <span className="font-mono text-base font-black text-emerald-700 tracking-wider">
-                      {order.pickup_code || '4829'}
+                      {order.pickup_code || '—'}
                     </span>
                   </div>
                 </div>
@@ -334,28 +335,12 @@ export const OrderTrackingView: React.FC<Props> = ({
 
               {/* Visual Counter Scan QR */}
               <div className="p-3 bg-white rounded-2xl border-2 border-[#C48B28]/40 shadow-md flex flex-col items-center shrink-0">
-                <div className="w-28 h-28 bg-slate-900 rounded-xl p-2 flex items-center justify-center relative overflow-hidden">
-                  {/* High contrast SVG QR code pattern */}
-                  <svg className="w-full h-full text-white" viewBox="0 0 100 100" fill="currentColor">
-                    {/* Corner Markers */}
-                    <rect x="5" y="5" width="28" height="28" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                    <rect x="12" y="12" width="14" height="14" fill="currentColor" />
-                    <rect x="67" y="5" width="28" height="28" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                    <rect x="74" y="12" width="14" height="14" fill="currentColor" />
-                    <rect x="5" y="67" width="28" height="28" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                    <rect x="12" y="74" width="14" height="14" fill="currentColor" />
-                    {/* Simulated Data Matrix dots */}
-                    <rect x="42" y="10" width="8" height="8" />
-                    <rect x="54" y="18" width="6" height="6" />
-                    <rect x="40" y="38" width="18" height="18" rx="2" fill="#C48B28" />
-                    <rect x="10" y="44" width="8" height="8" />
-                    <rect x="22" y="50" width="6" height="6" />
-                    <rect x="68" y="42" width="8" height="8" />
-                    <rect x="80" y="52" width="8" height="8" />
-                    <rect x="42" y="68" width="6" height="6" />
-                    <rect x="54" y="76" width="8" height="8" />
-                    <rect x="74" y="74" width="12" height="12" />
-                  </svg>
+                <div className="w-32 h-32 flex items-center justify-center">
+                  {order.pickup_code ? (
+                    <PickupQrCode orderId={order.order_id} pickupCode={order.pickup_code} size={128} />
+                  ) : (
+                    <span className="text-[11px] font-bold text-slate-400 text-center">QR appears after payment</span>
+                  )}
                 </div>
                 <span className="text-[10px] font-bold text-slate-500 mt-1.5 flex items-center gap-1 font-mono">
                   <QrCode className="w-3 h-3 text-[#C48B28]" />

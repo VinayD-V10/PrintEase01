@@ -10,7 +10,9 @@ import { getActivePricing } from './pricing';
 import { getServerUploadedFileMeta } from './upload';
 import { backupOrderPaymentsBeforeOrderDelete } from './payments';
 import { deductPaperForOrder } from './paperStock';
-import { Order, OrderStatus, PrintOptions } from '../../src/types/printease';
+import { Order, OrderStatus, PrintOptions, OrderExtraFile } from '../../src/types/printease';
+
+const MAX_EXTRA_FILES = 9;
 import {
   ORDER_RETENTION_DAYS,
   ORDER_RETENTION_MS,
@@ -275,13 +277,55 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
     const resolvedFileName = serverFile.originalName || 'document.pdf';
     const resolvedFileSize = serverFile.size;
     const resolvedMimeType = serverFile.mimeType || 'application/pdf';
-    const resolvedPageCount = serverFile.pageCount;
-    const resolvedPageCountSource = serverFile.pageCountSource || 'exact';
+    const mainPageCount = serverFile.pageCount;
+    let resolvedPageCountSource = serverFile.pageCountSource || 'exact';
 
-    if (!resolvedPageCount || resolvedPageCount < 1) {
+    if (!mainPageCount || mainPageCount < 1) {
       res.status(400).json({ error: 'Could not determine valid page count for the uploaded document.' });
       return;
     }
+
+    // Extra files printed with the same settings (max 9 more). Every file is checked on the server.
+    const rawExtraIds: unknown = req.body?.extra_file_ids;
+    if (rawExtraIds !== undefined && !Array.isArray(rawExtraIds)) {
+      res.status(400).json({ error: 'Invalid list of extra files.' });
+      return;
+    }
+    const extraIds = Array.from(
+      new Set(((rawExtraIds as unknown[]) || []).map((v) => String(v || '').trim()).filter(Boolean))
+    ).filter((id) => id !== String(serverFile.fileId) && id !== String(file_id));
+    if (extraIds.length > MAX_EXTRA_FILES) {
+      res.status(400).json({ error: `You can add up to ${MAX_EXTRA_FILES + 1} files in one order.` });
+      return;
+    }
+    const extraFiles: OrderExtraFile[] = [];
+    for (const extraId of extraIds) {
+      const meta = await getServerUploadedFileMeta(extraId);
+      if (!meta || !meta.pageCount || meta.pageCount < 1) {
+        res.status(400).json({ error: 'One of your files was not found on the server. Please upload it again.' });
+        return;
+      }
+      if (
+        meta.userId &&
+        req.user &&
+        req.user.role !== 'admin' &&
+        req.user.role !== 'staff' &&
+        meta.userId !== req.user.id
+      ) {
+        res.status(403).json({ error: 'You cannot create an order using another user\'s file.' });
+        return;
+      }
+      if (meta.pageCountSource === 'estimated') resolvedPageCountSource = 'estimated';
+      extraFiles.push({
+        file_id: String(meta.fileId),
+        file_name: meta.originalName || 'document',
+        page_count: meta.pageCount,
+        mime_type: meta.mimeType,
+        file_size: meta.size,
+      });
+    }
+    // Pages are numbered straight through all files (file 1 first, then file 2, ...)
+    const resolvedPageCount = mainPageCount + extraFiles.reduce((sum, f) => sum + f.page_count, 0);
 
     // Never trust options exactly as sent by the browser: keep only known values
     const safeOptions: PrintOptions = sanitizePrintOptions(options);
@@ -301,6 +345,7 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
     // 1. Authoritative server-side price calculation using active shop pricing & server-verified page count
     const activePricing = await getActivePricing();
     const priceBreakdown = calculateOrderPrice(resolvedPageCount, safeOptions, activePricing);
+    if (extraFiles.length > 0) safeOptions.extra_files = extraFiles;
     // Store the server's own counts (never the browser's)
     safeOptions.color_pages_count = priceBreakdown.color_pages_count;
     safeOptions.bw_pages_count = priceBreakdown.bw_pages_count;

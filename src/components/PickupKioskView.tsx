@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Search,
   CheckCircle2,
@@ -12,22 +12,31 @@ import {
   ShieldCheck,
   UserCheck,
   Hash,
+  QrCode,
 } from 'lucide-react';
 import { Order } from '../types/printease';
 import { playOrderAlertSound } from '../utils/audio';
 import { apiFetch } from '../config/api';
+import { QrScannerModal } from './QrScannerModal';
+import { parsePickupPayload } from '../utils/pickupQr';
 
 interface Props {
   orders: Order[];
   onRefreshOrders: () => void;
   onViewReceipt: (order: Order) => void;
+  /** Pickup QR text/link to check as soon as the screen opens (owner scanned it with the phone camera) */
+  initialScan?: string | null;
+  onInitialScanHandled?: () => void;
 }
 
 export const PickupKioskView: React.FC<Props> = ({
   orders,
   onRefreshOrders,
   onViewReceipt,
+  initialScan,
+  onInitialScanHandled,
 }) => {
+  const [scanning, setScanning] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -56,6 +65,45 @@ export const PickupKioskView: React.FC<Props> = ({
       setSelectedOrder(found);
     }
   };
+
+  // QR scanned: find the order and check the pickup PIN inside the QR matches
+  const handleScanResult = useCallback(
+    (text: string) => {
+      setScanning(false);
+      setSuccessMessage(null);
+      const parsed = parsePickupPayload(text);
+      if (!parsed) {
+        setSelectedOrder(null);
+        setErrorMessage('This is not a PrintEase pickup QR code.');
+        return;
+      }
+      const found = orders.find((o) => (o.order_id || '').toUpperCase() === parsed.orderId);
+      setSearchInput(parsed.orderId);
+      if (!found) {
+        setSelectedOrder(null);
+        setErrorMessage(`Order #${parsed.orderId} was not found in the last 7 days.`);
+        return;
+      }
+      if (String(found.pickup_code) !== parsed.pickupCode) {
+        setSelectedOrder(null);
+        setErrorMessage('The pickup PIN in this QR does not match. Do not hand over — ask the student to check.');
+        return;
+      }
+      setSelectedOrder(found);
+      const paid = found.payment_status === 'PAID';
+      setErrorMessage(paid ? null : 'Warning: this order is NOT paid yet.');
+      if (paid) setSuccessMessage(`QR verified for order #${found.order_id}. PIN matches.`);
+    },
+    [orders]
+  );
+
+  // Opened from a QR link scanned with the phone camera
+  useEffect(() => {
+    if (initialScan && orders.length > 0) {
+      handleScanResult(initialScan);
+      onInitialScanHandled?.();
+    }
+  }, [initialScan, orders.length, handleScanResult, onInitialScanHandled]);
 
   const handleKeypadPress = (val: string) => {
     if (val === 'CLEAR') {
@@ -118,6 +166,7 @@ export const PickupKioskView: React.FC<Props> = ({
 
   return (
     <div className="space-y-8 animate-fade-in max-w-5xl mx-auto">
+      {scanning && <QrScannerModal onResult={handleScanResult} onClose={() => setScanning(false)} />}
       {/* Kiosk Header */}
       <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 rounded-3xl p-5 sm:p-8 text-white shadow-xl relative overflow-hidden">
         <div className="absolute right-0 top-0 translate-x-10 -translate-y-10 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
@@ -147,6 +196,19 @@ export const PickupKioskView: React.FC<Props> = ({
         {/* Left Side: Input & Touch Keypad (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-3xl p-4 sm:p-8 shadow-sm border border-slate-200 space-y-5">
           <div>
+            <button
+              type="button"
+              onClick={() => setScanning(true)}
+              className="w-full mb-4 min-h-[52px] rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <QrCode className="w-5 h-5" /> Scan pickup QR code
+            </button>
+            {!selectedOrder && errorMessage && (
+              <div role="alert" className="mb-4 p-3 bg-red-100 text-red-900 border border-red-200 rounded-xl text-xs font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
               Order ID or 4-Digit PIN
             </label>

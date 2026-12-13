@@ -19,6 +19,14 @@ export type BindingType = 'NONE' | 'SPIRAL' | 'STAPLE';
 export type UrgencyType = 'NORMAL' | 'URGENT';
 export type CollectionType = 'PICKUP' | 'DELIVERY';
 export type RetentionChoice = 'SEVEN_DAYS' | 'PERMANENT' | 'IMMEDIATE_AFTER_PICKUP';
+export interface OrderExtraFile {
+  file_id: string;
+  file_name: string;
+  page_count: number;
+  mime_type?: string;
+  file_size?: number;
+}
+
 export type PickupSlot = 'ASAP' | 'BEFORE_11' | 'BEFORE_13' | 'BEFORE_16' | 'BEFORE_19' | 'TOMORROW';
 
 export interface OrderFeedback {
@@ -50,6 +58,8 @@ export interface PrintOptions {
   pages_per_sheet?: 1 | 2 | 4;
   /** When the student wants to collect the print */
   pickup_slot?: PickupSlot;
+  /** More files printed with the same settings in this order (filled in by the server) */
+  extra_files?: OrderExtraFile[];
 }
 
 export interface PricingSettings {

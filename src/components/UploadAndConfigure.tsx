@@ -29,6 +29,7 @@ import { StatusBlinkDot } from './StatusBlinkDot';
 import { parsePageRange, formatPageRange } from '../utils/pageRange';
 import { calculateOrderPrice, validatePageRange } from '../utils/pricing';
 import { PICKUP_SLOT_OPTIONS, isPickupSlotAvailable } from '../utils/pickup';
+import { useT } from '../i18n';
 import { apiFetch } from '../config/api';
 
 interface Props {
@@ -46,6 +47,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
   onOrderCreated,
   onOpenAuth,
 }) => {
+  const { t } = useT();
   const [file, setFile] = useState<File | null>(null);
   const [uploadedFileData, setUploadedFileData] = useState<{
     file_id: string;
@@ -59,6 +61,17 @@ export const UploadAndConfigure: React.FC<Props> = ({
     storage_place?: string;
     details?: string;
   } | null>(null);
+
+  // More files printed with the same settings in this order (max 9 more)
+  const [extraFiles, setExtraFiles] = useState<
+    { file_id: string; original_name: string; file_size: number; mime_type: string; page_count: number; page_count_source?: string }[]
+  >([]);
+  const [addingExtra, setAddingExtra] = useState(false);
+  const extraInputRef = useRef<HTMLInputElement>(null);
+  const MAX_EXTRA_FILES = 9;
+  // Pages are numbered straight through all files: file 1 first, then file 2, ...
+  const totalPages =
+    (uploadedFileData?.page_count || 0) + extraFiles.reduce((sum, f) => sum + (Number(f.page_count) || 0), 0);
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -136,6 +149,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
         if (parsed.customerEmail) setCustomerEmail(parsed.customerEmail);
         if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
         if (parsed.uploadedFileData) setUploadedFileData(parsed.uploadedFileData);
+        if (Array.isArray(parsed.extraFiles)) setExtraFiles(parsed.extraFiles.slice(0, 9));
       }
     } catch (e) {
       console.warn('Could not read saved draft from localStorage:', e);
@@ -147,6 +161,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
     const handlePaidCleanup = () => {
       setFile(null);
       setUploadedFileData(null);
+      setExtraFiles([]);
       setUploadError(null);
       setFormError(null);
       if (fileInputRef.current) {
@@ -177,12 +192,13 @@ export const UploadAndConfigure: React.FC<Props> = ({
           customerEmail,
           customerPhone,
           uploadedFileData,
+          extraFiles,
         })
       );
     } catch (e) {
       // safe ignore in storage-restricted contexts
     }
-  }, [options, customerName, customerEmail, customerPhone, uploadedFileData]);
+  }, [options, customerName, customerEmail, customerPhone, uploadedFileData, extraFiles]);
 
   // Client-side fallback PDF & image page detection (works in VS Code / offline / preview)
   const detectPagesInBrowser = async (selectedFile: File): Promise<number> => {
@@ -286,9 +302,49 @@ export const UploadAndConfigure: React.FC<Props> = ({
     }
   };
 
+  // Upload one more file to print in the same order (same print settings)
+  const handleExtraFileUpload = async (selectedFile: File) => {
+    if (extraFiles.length >= MAX_EXTRA_FILES) {
+      setUploadError(`You can add up to ${MAX_EXTRA_FILES + 1} files in one order.`);
+      return;
+    }
+    setUploadError(null);
+    setAddingExtra(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      const res = await apiFetch('/api/upload', { method: 'POST', body: formData });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.file_id) {
+        setUploadError(
+          (data && typeof data.error === 'string' && data.error) || 'Could not upload this file. Please try again.'
+        );
+        return;
+      }
+      const pages = Number(data.page_count) > 0 ? Number(data.page_count) : await detectPagesInBrowser(selectedFile);
+      setExtraFiles((list) => [
+        ...list,
+        {
+          file_id: data.file_id,
+          original_name: data.original_name || data.file_name || selectedFile.name,
+          file_size: Number(data.file_size || selectedFile.size),
+          mime_type: data.mime_type || selectedFile.type || 'application/octet-stream',
+          page_count: pages,
+          page_count_source: data.page_count_source || 'exact',
+        },
+      ]);
+    } catch {
+      setUploadError('Could not upload this file. Please check your internet connection and try again.');
+    } finally {
+      setAddingExtra(false);
+      if (extraInputRef.current) extraInputRef.current.value = '';
+    }
+  };
+
   const handleRemoveFile = () => {
     setFile(null);
     setUploadedFileData(null);
+    setExtraFiles([]);
     setUploadProgress(0);
     setUploadError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -299,7 +355,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
   // Estimated calculation preview for frontend
   const calculateEstimatedTotal = () => {
-    const docPages = uploadedFileData ? uploadedFileData.page_count : 1;
+    const docPages = uploadedFileData ? totalPages : 1;
     const effectiveOptions: PrintOptions = {
       ...options,
       page_range: pageMode === 'custom' ? options.page_range : '',
@@ -334,7 +390,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
   const pageRangeError =
     uploadedFileData && pageMode === 'custom'
-      ? validatePageRange(uploadedFileData.page_count, options.page_range) ||
+      ? validatePageRange(totalPages, options.page_range) ||
         (!(options.page_range || '').trim() ? 'Type the pages you want, e.g. 1-5, 8' : null)
       : null;
 
@@ -365,10 +421,10 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
     setSubmittingOrder(true);
     const selectedColorPages = options.color_type === 'MIXED' && uploadedFileData
-      ? parsePageRange(options.custom_color_pages || '', uploadedFileData.page_count)
+      ? parsePageRange(options.custom_color_pages || '', totalPages)
       : [];
     const colorCount = selectedColorPages.length;
-    const bwCount = uploadedFileData ? Math.max(0, uploadedFileData.page_count - colorCount) : 0;
+    const bwCount = uploadedFileData ? Math.max(0, totalPages - colorCount) : 0;
 
     if (pageRangeError) {
       setFormError(pageRangeError);
@@ -392,10 +448,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           file_id: uploadedFileData.file_id,
-          file_name: uploadedFileData.original_name,
-          file_size: uploadedFileData.file_size,
-          mime_type: uploadedFileData.mime_type,
-          page_count: uploadedFileData.page_count,
+          extra_file_ids: extraFiles.map((f) => f.file_id),
           options: payloadOptions,
           customer_name: customerName,
           customer_email: customerEmail,
@@ -403,95 +456,19 @@ export const UploadAndConfigure: React.FC<Props> = ({
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setSubmittingOrder(false);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.order) {
         onOrderCreated(data.order);
         return;
       }
+      // Show the shop's real reason (never make a fake order the shop doesn't know about)
+      setFormError(
+        (data && typeof data.error === 'string' && data.error) ||
+          'Could not place your order right now. Please try again.'
+      );
     } catch (apiErr) {
-      console.warn('Backend server calculate-and-lock offline, generating verified local order:', apiErr);
-    }
-
-    // Local Order Fallback so VS Code standalone preview never breaks
-    try {
-      const pages = uploadedFileData.page_count;
-      const copies = options.copies;
-      const colorRate = options.paper_size === 'A4' ? pricing.a4_color : pricing.a3_color;
-      const bwRate = options.paper_size === 'A4' ? pricing.a4_bw : pricing.a3_bw;
-
-      let rate = bwRate;
-      let printingCost = 0;
-      if (options.color_type === 'COLOR') {
-        rate = colorRate;
-        printingCost = pages * copies * colorRate;
-      } else if (options.color_type === 'MIXED') {
-        const perCopy = (colorCount * colorRate) + (bwCount * bwRate);
-        printingCost = perCopy * copies;
-        rate = pages > 0 ? Math.round((perCopy / pages) * 100) / 100 : bwRate;
-      } else {
-        rate = bwRate;
-        printingCost = pages * copies * bwRate;
-      }
-      const bindingCost =
-        options.binding_type === 'SPIRAL'
-          ? pricing.spiral_binding * copies
-          : options.binding_type === 'STAPLE'
-          ? pricing.stapling * copies
-          : 0;
-      const laminationCost = options.lamination ? pricing.lamination * copies : 0;
-      const urgentCost = options.urgency === 'URGENT' ? pricing.urgent_fee : 0;
-      const deliveryCost = options.collection_type === 'DELIVERY' ? pricing.delivery_fee : 0;
-      const subtotal = printingCost + bindingCost + laminationCost + urgentCost + deliveryCost;
-      const discount = subtotal >= 300 ? Math.round(subtotal * 0.05) : 0;
-      const finalTotal = Math.max(1, subtotal - discount);
-
-      const randomNum = Math.floor(10000 + Math.random() * 90000);
-      const draftId = `DRAFT-${randomNum}`;
-      const pickupCode = Math.floor(1000 + Math.random() * 9000).toString();
-      const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-      const localOrder: Order = {
-        id: `ord_${Date.now()}`,
-        order_id: draftId,
-        customer_name: customerName,
-        customer_email: customerEmail,
-        customer_phone: customerPhone,
-        file_id: uploadedFileData.file_id,
-        file_name: uploadedFileData.original_name,
-        file_size: uploadedFileData.file_size,
-        mime_type: uploadedFileData.mime_type,
-        page_count: uploadedFileData.page_count,
-        options,
-        price_breakdown: {
-          page_count: pages,
-          copies,
-          sheets_per_copy: options.side_type === 'DOUBLE' ? Math.ceil(pages / 2) : pages,
-          total_sheets: (options.side_type === 'DOUBLE' ? Math.ceil(pages / 2) : pages) * copies,
-          rate_per_page: rate,
-          printing_cost: printingCost,
-          binding_cost: bindingCost,
-          lamination_cost: laminationCost,
-          stapling_cost: options.binding_type === 'STAPLE' ? bindingCost : 0,
-          urgency_cost: urgentCost,
-          delivery_cost: deliveryCost,
-          discount,
-          final_total: finalTotal,
-          locked_at: new Date().toISOString(),
-        },
-        price_locked: true,
-        payment_status: 'UNPAID',
-        order_status: 'PENDING_PAYMENT',
-        pickup_code: pickupCode,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        file_expires_at: sevenDaysLater,
-        file_deleted: false,
-      };
-
-      onOrderCreated(localOrder);
-    } catch (err: any) {
-      setFormError(err.message || 'Something went wrong while freezing price.');
+      console.warn('Order request failed:', apiErr);
+      setFormError('Could not reach the shop. Please check your internet connection and try again.');
     } finally {
       setSubmittingOrder(false);
     }
@@ -515,7 +492,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             Print &amp; Xerox
           </div>
           <h2 className="text-xl sm:text-3xl font-black tracking-tight text-[#422C09]">
-            Upload &amp; Print
+            {t('form.title')}
           </h2>
         </div>
 
@@ -529,7 +506,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
         {/* 1. DOCUMENT UPLOAD SECTION */}
         <div>
           <label className="block text-sm font-bold text-[#422C09] uppercase tracking-wide mb-2 flex flex-wrap items-center justify-between gap-1">
-            <span>1. Upload Your File</span>
+            <span>{t('form.step1')}</span>
             <span className="text-xs font-normal text-slate-500">
               PDF, JPG, PNG, Word, TXT (up to 50MB)
             </span>
@@ -587,7 +564,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
               ) : (
                 <>
                   <div className="text-base sm:text-lg font-bold text-[#422C09] mb-1">
-                    Drop file here or <span className="text-[#C48B28] font-black underline">browse</span>
+                    {t('form.drop')} <span className="text-[#C48B28] font-black underline">{t('form.browse')}</span>
                   </div>
                   <p className="text-xs text-slate-500">
                     PDF, Photo, Word, or TXT • Up to 50MB
@@ -635,6 +612,68 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   <span>Remove / Delete</span>
                 </button>
               </div>
+
+              {/* More files in the same order */}
+              {extraFiles.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {extraFiles.map((f, i) => (
+                    <li
+                      key={f.file_id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">
+                          File {i + 2}: {f.original_name}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          {f.page_count_source === 'estimated' ? '≈ ' : ''}
+                          {f.page_count} {f.page_count === 1 ? 'page' : 'pages'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setExtraFiles((list) => list.filter((x) => x.file_id !== f.file_id))}
+                        className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                        aria-label={`Remove ${f.original_name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <input
+                  ref={extraInputRef}
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleExtraFileUpload(f);
+                  }}
+                />
+                {extraFiles.length < MAX_EXTRA_FILES && (
+                  <button
+                    type="button"
+                    disabled={addingExtra}
+                    onClick={() => extraInputRef.current?.click()}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-dashed border-[#C48B28] bg-[#FFF5E1] text-[#422C09] text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {addingExtra ? t('form.uploading') : t('form.addFile')}
+                  </button>
+                )}
+                {extraFiles.length > 0 && (
+                  <span className="text-xs font-black text-[#422C09]">
+                    {t('form.filesTotal', { files: extraFiles.length + 1, pages: totalPages })}
+                  </span>
+                )}
+              </div>
+              {extraFiles.length > 0 && (
+                <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                  {t('form.filesHint')}
+                </p>
+              )}
             </div>
           )}
 
@@ -649,7 +688,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
         {/* 2. PRINT OPTIONS GRID */}
         <div>
           <label className="block text-sm font-bold text-slate-800 uppercase tracking-wide mb-3">
-            2. Choose Print Options
+            {t('form.step2')}
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 items-stretch">
@@ -657,7 +696,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <div>
                 <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                  Print Color
+                  {t('opt.color')}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -669,7 +708,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                         : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                     }`}
                   >
-                    <span>Black &amp; White</span>
+                    <span>{t('opt.bw')}</span>
                     <span className={`text-[10px] ${options.color_type === 'BW' ? 'text-[#FFF5E1]/90' : 'text-slate-500'}`}>
                       ₹{pricing.a4_bw}/page
                     </span>
@@ -683,7 +722,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                         : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                     }`}
                   >
-                    <span className="font-extrabold">Color Print</span>
+                    <span className="font-extrabold">{t('opt.colorPrint')}</span>
                     <span className={`text-[10px] ${options.color_type === 'COLOR' ? 'text-[#FFF5E1]/90' : 'text-slate-500'}`}>
                       ₹{pricing.a4_color}/page
                     </span>
@@ -696,7 +735,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   const defaultPages = uploadedFileData
-                    ? (uploadedFileData.page_count >= 5 ? '1, 2, 3, 5' : '1')
+                    ? (totalPages >= 5 ? '1, 2, 3, 5' : '1')
                     : '1, 2, 3, 5';
                   setOptions({
                     ...options,
@@ -712,7 +751,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
               >
                 <span className="flex items-center gap-1.5 min-w-0">
                   <Palette className={`w-3.5 h-3.5 ${options.color_type === 'MIXED' ? 'text-[#FFF5E1]' : 'text-[#C48B28]'} shrink-0`} />
-                  <span className="truncate">Color Specific Pages</span>
+                  <span className="truncate">{t('opt.someColor')}</span>
                 </span>
                 <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 ${
                   options.color_type === 'MIXED' ? 'bg-[#FFF5E1]/20 text-[#FFF5E1]' : 'bg-[#C48B28]/15 text-[#422C09]'
@@ -725,7 +764,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Paper Size */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Paper Size
+                {t('opt.paper')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -737,7 +776,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  A4 Standard
+                  {t('opt.a4')}
                 </button>
                 <button
                   type="button"
@@ -748,7 +787,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  A3 Large
+                  {t('opt.a3')}
                 </button>
               </div>
             </div>
@@ -756,7 +795,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Sides */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Print Side
+                {t('opt.side')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -768,7 +807,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  Single Sided
+                  {t('opt.single')}
                 </button>
                 <button
                   type="button"
@@ -779,7 +818,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  Double Sided
+                  {t('opt.double')}
                 </button>
               </div>
             </div>
@@ -787,7 +826,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Copies Stepper */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Number of Copies
+                {t('opt.copies')}
               </span>
               <div className="flex items-center justify-between bg-white border border-slate-300 rounded-xl p-1 min-h-[44px]">
                 <button
@@ -799,7 +838,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   -
                 </button>
                 <span className="font-extrabold text-sm sm:text-base text-slate-900">
-                  {options.copies} {options.copies === 1 ? 'Copy' : 'Copies'}
+                  {options.copies === 1 ? t('opt.copyOne') : t('opt.copyMany', { n: options.copies })}
                 </span>
                 <button
                   type="button"
@@ -817,7 +856,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 mt-3.5 sm:mt-4 items-stretch">
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col gap-2.5">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Pages to Print
+                {t('opt.pages')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -832,7 +871,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  All pages{uploadedFileData ? ` (${uploadedFileData.page_count})` : ''}
+                  {t('opt.allPages')}{uploadedFileData ? ` (${totalPages})` : ''}
                 </button>
                 <button
                   type="button"
@@ -843,7 +882,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  Choose pages
+                  {t('opt.choosePages')}
                 </button>
               </div>
               {pageMode === 'custom' && (
@@ -868,7 +907,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col gap-2.5">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Pages per Sheet Side
+                {t('opt.pps')}
               </span>
               <div className="grid grid-cols-3 gap-2">
                 {([1, 2, 4] as const).map((n) => (
@@ -882,7 +921,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                         : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                     }`}
                   >
-                    {n === 1 ? 'Normal' : `${n} per side`}
+                    {n === 1 ? t('opt.normal') : t('opt.perSide', { n })}
                   </button>
                 ))}
               </div>
@@ -891,7 +930,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   ? estimated.savingFromPagesPerSheet > 0
                     ? `Smaller text, ${estimated.printedSides} printed ${estimated.printedSides === 1 ? 'side' : 'sides'} • You save ₹${estimated.savingFromPagesPerSheet}`
                     : `Smaller text, ${estimated.printedSides} printed ${estimated.printedSides === 1 ? 'side' : 'sides'}`
-                  : 'Good for notes and slides: 2 or 4 pages on each side costs less.'}
+                  : t('opt.ppsHint')}
               </p>
             </div>
           </div>
@@ -901,7 +940,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Binding Type */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Binding
+                {t('opt.binding')}
               </span>
               <select
                 value={options.binding_type}
@@ -917,7 +956,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Orientation */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Page Direction
+                {t('opt.direction')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -948,7 +987,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Lamination Check */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Lamination
+                {t('opt.lamination')}
               </span>
               <label className="min-h-[44px] flex items-center gap-3 bg-white px-3 py-2.5 rounded-xl border border-slate-300 cursor-pointer">
                 <input
@@ -966,7 +1005,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
             {/* Urgency */}
             <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50/50 flex flex-col justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-                Print Speed
+                {t('opt.speed')}
               </span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -978,7 +1017,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  Standard
+                  {t('opt.standard')}
                 </button>
                 <button
                   type="button"
@@ -989,7 +1028,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                       : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28]'
                   }`}
                 >
-                  ⚡ Urgent (+₹{pricing.urgent_fee})
+                  {t('opt.urgent')} (+₹{pricing.urgent_fee})
                 </button>
               </div>
             </div>
@@ -998,7 +1037,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
           {/* Pickup time */}
           <div className="mt-3.5 sm:mt-4 border border-slate-200 rounded-2xl p-4 bg-slate-50/50">
             <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block mb-2.5">
-              When will you pick it up?
+              {t('opt.pickup')}
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {PICKUP_SLOT_OPTIONS.map((slot) => {
@@ -1018,13 +1057,13 @@ export const UploadAndConfigure: React.FC<Props> = ({
                           : 'border-slate-300 bg-white text-[#422C09] hover:border-[#C48B28] cursor-pointer'
                     }`}
                   >
-                    {slot.label}
+                    {t(`pickup.${slot.id}`)}
                   </button>
                 );
               })}
             </div>
             <p className="mt-2 text-[11px] font-medium text-slate-500">
-              The shop prints orders that are needed sooner first.
+              {t('opt.pickupHint')}
             </p>
           </div>
 
@@ -1075,7 +1114,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const totalP = uploadedFileData ? uploadedFileData.page_count : 5;
+                        const totalP = uploadedFileData ? totalPages : 5;
                         const example = totalP >= 5 ? '1, 2, 3, 5' : totalP > 1 ? '1' : '1';
                         setOptions({ ...options, custom_color_pages: example });
                       }}
@@ -1088,14 +1127,14 @@ export const UploadAndConfigure: React.FC<Props> = ({
                 </div>
 
                 {/* Interactive Page Chips (if document is uploaded) */}
-                {uploadedFileData && uploadedFileData.page_count > 0 && (
+                {uploadedFileData && totalPages > 0 && (
                   <div>
                     <span className="text-xs font-bold text-slate-700 block mb-1.5">
                       Or tap any page to toggle between Color &amp; B&amp;W:
                     </span>
                     <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2.5 bg-white rounded-xl border border-emerald-200">
-                      {Array.from({ length: uploadedFileData.page_count }, (_, i) => i + 1).map((pageNum) => {
-                        const selectedColorPages = parsePageRange(options.custom_color_pages || '', uploadedFileData.page_count);
+                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
+                        const selectedColorPages = parsePageRange(options.custom_color_pages || '', totalPages);
                         const isColor = selectedColorPages.includes(pageNum);
 
                         return (
@@ -1134,7 +1173,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                 {/* Real-time Calculation Summary Pill */}
                 {(() => {
                   const totalDocPages = uploadedFileData
-                    ? uploadedFileData.page_count
+                    ? totalPages
                     : Math.max(1, parsePageRange(options.custom_color_pages || '', 999).length);
                   const colorPages = parsePageRange(options.custom_color_pages || '', totalDocPages);
                   const colorCount = colorPages.length;
@@ -1180,7 +1219,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
         {/* 3. CUSTOMER CONTACT DETAILS */}
         <div className="border-t border-slate-200 pt-6">
           <div className="text-sm font-bold text-slate-800 uppercase tracking-wide mb-3.5 flex flex-wrap items-center justify-between gap-2">
-            <span>3. Contact Details</span>
+            <span>{t('form.step3')}</span>
             {!currentUser ? (
               <button
                 type="button"
@@ -1249,7 +1288,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-bold text-[#C48B28] uppercase tracking-wider mb-1.5">
               <Lock className="w-4 h-4 text-[#C48B28] shrink-0" />
-              <span>Total Price</span>
+              <span>{t('form.total')}</span>
             </div>
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <span className="text-3xl sm:text-4xl font-black text-[#FFF5E1] leading-none">
@@ -1315,11 +1354,11 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   {submittingOrder ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                      <span>Preparing Order...</span>
+                      <span>{t('form.preparing')}</span>
                     </>
                   ) : (
                     <>
-                      <span>Review &amp; Pay</span>
+                      <span>{t('form.reviewPay')}</span>
                       <ArrowRight className="w-5 h-5 text-[#FFF5E1] shrink-0" />
                     </>
                   )}
@@ -1377,7 +1416,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <>
-                    <span>Review &amp; Pay</span>
+                    <span>{t('form.reviewPay')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </>
                 )}
