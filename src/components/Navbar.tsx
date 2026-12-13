@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useT } from '../i18n';
 import {
   Printer,
   Bell,
@@ -86,6 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onUpdateShopStatus,
   onRefreshShopStatus,
 }) => {
+  const { t } = useT();
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showOwnerDropdown, setShowOwnerDropdown] = useState(false);
   const [showOwnerStatusPopover, setShowOwnerStatusPopover] = useState(false);
@@ -880,7 +882,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className={`p-1 rounded-lg ${customerPage === 'upload' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
             <Upload className="w-4 h-4" />
           </div>
-          <span>Upload</span>
+          <span>{t('nav.upload')}</span>
         </button>
 
         <button
@@ -894,7 +896,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className={`p-1 rounded-lg ${customerPage === 'track' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
             <Search className="w-4 h-4" />
           </div>
-          <span>Track</span>
+          <span>{t('nav.track')}</span>
         </button>
 
         <button
@@ -913,7 +915,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             )}
           </div>
-          <span>Wallet</span>
+          <span>{t('nav.wallet')}</span>
         </button>
 
         <button
@@ -927,7 +929,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className={`p-1 rounded-lg ${customerPage === 'orders' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
             <BookOpen className="w-4 h-4" />
           </div>
-          <span>Orders</span>
+          <span>{t('nav.orders')}</span>
         </button>
 
         {currentUser ? (
@@ -944,7 +946,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className={`p-1 rounded-lg ${showUserDropdown ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
               <UserIcon className="w-4 h-4" />
             </div>
-            <span>Account</span>
+            <span>{t('nav.account')}</span>
           </button>
         ) : (
           <button
