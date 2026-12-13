@@ -53,17 +53,16 @@ export const PickupKioskView: React.FC<Props> = ({
       setSelectedOrder(null);
       return;
     }
-    const found = orders.find(
-      (o) =>
-        (o.order_id || '').toUpperCase() === trimmed ||
-        (o.order_id || '').toUpperCase().replace(/^PE/, '') === trimmed ||
-        (o.pickup_code || '').toUpperCase() === trimmed ||
-        (o.customer_phone || '').includes(trimmed) ||
-        (o.customer_name || '').toUpperCase().includes(trimmed)
-    );
-    if (found) {
-      setSelectedOrder(found);
-    }
+    // Best match first: exact Order ID (with or without "PE"), then pickup PIN, then phone / name
+    const id = (o: Order) => (o.order_id || '').toUpperCase();
+    const found =
+      orders.find((o) => id(o) === trimmed || id(o).replace(/^PE/, '') === trimmed) ||
+      orders.find((o) => (o.pickup_code || '').toUpperCase() === trimmed) ||
+      (/^\d{6,}$/.test(trimmed) ? orders.find((o) => (o.customer_phone || '').includes(trimmed)) : undefined) ||
+      (/[A-Z]{3,}/.test(trimmed) && !/^PE\d*$/.test(trimmed)
+        ? orders.find((o) => (o.customer_name || '').toUpperCase().includes(trimmed))
+        : undefined);
+    setSelectedOrder(found || null);
   };
 
   // QR scanned: find the order and check the pickup PIN inside the QR matches
@@ -217,7 +216,7 @@ export const PickupKioskView: React.FC<Props> = ({
                 type="text"
                 value={searchInput}
                 onChange={(e) => handleSearch(e.target.value)}
-                placeholder="e.g. PE50100 or PIN"
+                placeholder="e.g. PE482915 or PIN"
                 className="w-full text-lg sm:text-2xl font-mono font-black text-slate-900 bg-slate-50 border-2 border-slate-300 focus:border-amber-500 focus:bg-white rounded-2xl px-4 py-3.5 pl-12 outline-none transition-all shadow-inner tracking-wider"
               />
               <Search className="w-6 h-6 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -432,7 +431,7 @@ export const PickupKioskView: React.FC<Props> = ({
                 Waiting for Order ID
               </h4>
               <p className="text-xs text-slate-500 max-w-xs mt-1">
-                Enter your order ID (e.g. PE50100) or pickup PIN using the keypad on the left to reveal your tray slot.
+                Enter your order ID (e.g. PE482915) or pickup PIN using the keypad on the left to reveal your tray slot.
               </p>
             </div>
           )}
