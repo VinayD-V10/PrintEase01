@@ -13,6 +13,7 @@
 
 const STORAGE_KEY_BACKEND_URL = 'printease_backend_url';
 const STORAGE_KEY_TOKEN = 'printease_token';
+const STORAGE_KEY_REFRESH_TOKEN = 'printease_refresh_token';
 
 /**
  * True only in local Vite development mode (hidden in production builds)
@@ -165,6 +166,109 @@ export function setStoredToken(token: string | null): void {
 export function clearStoredToken(): void {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(STORAGE_KEY_TOKEN);
+  window.localStorage.removeItem(STORAGE_KEY_REFRESH_TOKEN);
+}
+
+/** Long-lived "stay logged in" token (renews the 1-hour login token, like Instagram/Facebook). */
+export function getStoredRefreshToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(STORAGE_KEY_REFRESH_TOKEN) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredRefreshToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!token) window.localStorage.removeItem(STORAGE_KEY_REFRESH_TOKEN);
+    else window.localStorage.setItem(STORAGE_KEY_REFRESH_TOKEN, token);
+  } catch {
+    // storage unavailable
+  }
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+/**
+ * Gets a fresh login token using the saved refresh token. Concurrent callers share one request
+ * (the refresh token is single-use). Returns the new token, or null if the user must log in again.
+ */
+export function refreshLoginSession(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) return Promise.resolve(null);
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await rawApiFetch('/api/auth/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (res.status === 400 || res.status === 401) {
+        // Refresh token is no longer valid: only now is a new login really needed
+        if (getStoredRefreshToken() === refreshToken) setStoredRefreshToken(null);
+        return null;
+      }
+      if (!res.ok) return null; // temporary server problem: keep the refresh token for next time
+      const data = await res.json().catch(() => null);
+      if (!data?.token || !data?.refresh_token) return null;
+      setStoredToken(data.token);
+      setStoredRefreshToken(data.refresh_token);
+      if (data.user) {
+        try {
+          window.localStorage.setItem('printease_current_user', JSON.stringify(data.user));
+        } catch {
+          // ignore
+        }
+      }
+      return data.token as string;
+    } catch {
+      return null; // offline: keep the refresh token
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
+const LOGIN_ENDPOINTS = /^\/api\/auth\/(login|verify-otp|refresh)(\?|$)/;
+
+/**
+ * Centralized fetch client for all PrintEase frontend API requests.
+ * - Remembers the refresh token returned by login so the app stays logged in.
+ * - If the 1-hour login token has expired (401), renews it once and repeats the request.
+ */
+export async function apiFetch(endpoint: string, init: RequestInit = {}): Promise<Response> {
+  const cleanPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const response = await rawApiFetch(endpoint, init);
+
+  if (LOGIN_ENDPOINTS.test(cleanPath)) {
+    if (response.ok && !cleanPath.startsWith('/api/auth/refresh')) {
+      try {
+        const data = await response.clone().json();
+        if (data?.token && data?.refresh_token) setStoredRefreshToken(data.refresh_token);
+      } catch {
+        // not JSON
+      }
+    }
+    return response;
+  }
+
+  if (response.status !== 401 || !getStoredRefreshToken()) return response;
+  if (cleanPath.startsWith('/api/auth/') && !cleanPath.startsWith('/api/auth/me')) return response;
+
+  const sentAuth = new Headers(init.headers || {}).get('Authorization');
+  const hadToken = Boolean(sentAuth && sentAuth.startsWith('Bearer ') && sentAuth.length > 7) || (!sentAuth && getStoredToken());
+  if (!hadToken) return response;
+
+  const newToken = await refreshLoginSession();
+  if (!newToken) return response;
+
+  const retryHeaders = new Headers(init.headers || {});
+  retryHeaders.set('Authorization', `Bearer ${newToken}`);
+  return rawApiFetch(endpoint, { ...init, headers: retryHeaders });
 }
 
 /**
@@ -196,9 +300,9 @@ export async function parseApiResponse<T = any>(response: Response): Promise<T> 
 }
 
 /**
- * Centralized fetch client for all PrintEase frontend API requests.
+ * Low-level fetch (base URL, JSON header, stored token, local fallbacks). Use apiFetch instead.
  */
-export async function apiFetch(endpoint: string, init: RequestInit = {}): Promise<Response> {
+async function rawApiFetch(endpoint: string, init: RequestInit = {}): Promise<Response> {
   // Guard against making relative calls on GitHub Pages
   if (isGitHubPages() && !getApiBaseUrl()) {
     const errorMsg =

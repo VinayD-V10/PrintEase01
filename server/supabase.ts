@@ -35,7 +35,9 @@ if (config.supabase.url) {
   if (config.supabase.anonKey) {
     supabaseAnon = createClient(config.supabase.url, config.supabase.anonKey, {
       auth: {
-        autoRefreshToken: true,
+        // Never auto-renew on the server: that would silently use up a customer's refresh token
+        // and log them out of the app. Renewal is done only by POST /api/auth/refresh.
+        autoRefreshToken: false,
         persistSession: false,
       },
     });
@@ -72,7 +74,9 @@ export function getSupabaseAnon(): SupabaseClient {
     }
     supabaseAnon = createClient(config.supabase.url, config.supabase.anonKey, {
       auth: {
-        autoRefreshToken: true,
+        // Never auto-renew on the server: that would silently use up a customer's refresh token
+        // and log them out of the app. Renewal is done only by POST /api/auth/refresh.
+        autoRefreshToken: false,
         persistSession: false,
       },
     });

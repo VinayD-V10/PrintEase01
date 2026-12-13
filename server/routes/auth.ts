@@ -5,7 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin, getSupabaseAnon } from '../supabase';
 import { config, isConfiguredOwnerEmail, isSupabaseConfigured } from '../config';
-import { AuthenticatedRequest, requireAuth, extractToken, inMemoryTokens } from '../middleware/auth';
+import { AuthenticatedRequest, requireAuth, extractToken, inMemoryTokens, authenticateToken } from '../middleware/auth';
 import { User, UserRole } from '../../src/types/printease';
 
 const router = Router();
@@ -290,6 +290,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
             ? 'Password reset successfully!'
             : 'OTP verified successfully.',
         token,
+        refresh_token: token,
         user,
       });
       return;
@@ -346,6 +347,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
 
     const authUser = authData.user;
     let accessToken: string = authData.session?.access_token || '';
+    let refreshToken: string = authData.session?.refresh_token || '';
 
     // Update password and metadata when setting/resetting password (including signup after prior OTP-only login)
     if (
@@ -409,6 +411,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
       });
       if (signInData?.session?.access_token) {
         accessToken = signInData.session.access_token;
+        refreshToken = signInData.session.refresh_token || refreshToken;
       }
     }
 
@@ -454,6 +457,7 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
           ? 'Password reset successfully!'
           : 'OTP verified successfully.',
       token: accessToken,
+      refresh_token: refreshToken,
       user,
     });
   } catch (err: any) {
@@ -561,6 +565,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
       res.json({
         success: true,
         token,
+        refresh_token: token,
         user,
       });
       return;
@@ -634,6 +639,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     res.json({
       success: true,
       token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
       user,
     });
   } catch (err: any) {
@@ -940,6 +946,67 @@ router.get('/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   res.json({ user: req.user });
 });
 
+// Session renewal happens about once an hour per user; allow plenty for a shared campus Wi-Fi IP
+const refreshRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a few minutes and try again.' },
+});
+
+/**
+ * POST /api/auth/refresh
+ * Keeps the app logged in (like Instagram): swaps the long-lived refresh token for a fresh
+ * 1-hour access token. Supabase rotates the refresh token, so the client must store the new one.
+ */
+router.post('/refresh', refreshRateLimiter, async (req: Request, res: Response) => {
+  if (!ensureAuthServiceAvailable(res)) return;
+  try {
+    const refreshToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token.trim() : '';
+    if (!refreshToken || refreshToken.length > 4096) {
+      res.status(400).json({ error: 'Missing session. Please log in again.' });
+      return;
+    }
+
+    if (!isSupabaseConfigured()) {
+      const devUser = inMemoryTokens.get(refreshToken);
+      if (!devUser) {
+        res.status(401).json({ error: 'Session expired. Please log in again.' });
+        return;
+      }
+      res.json({ success: true, token: refreshToken, refresh_token: refreshToken, user: devUser });
+      return;
+    }
+
+    // Fresh client per request so one user's session never sits on a shared client
+    const client = createClient(config.supabase.url, config.supabase.anonKey || config.supabase.serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data, error } = await client.auth.refreshSession({ refresh_token: refreshToken });
+    if (error || !data?.session?.access_token || !data.session.refresh_token) {
+      res.status(401).json({ error: 'Session expired. Please log in again.' });
+      return;
+    }
+
+    const user = await authenticateToken(data.session.access_token);
+    if (!user) {
+      res.status(401).json({ error: 'Session expired. Please log in again.' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      user,
+    });
+  } catch (err: any) {
+    console.error('[AUTH_REFRESH_ERROR]', err?.message || err);
+    res.status(500).json({ error: 'Could not renew the session. Please try again.' });
+  }
+});
+
 /**
  * POST /api/auth/logout
  */
@@ -947,6 +1014,14 @@ router.post('/logout', async (req: Request, res: Response) => {
   const token = extractToken(req);
   if (token) {
     inMemoryTokens.delete(token);
+    // End this device's Supabase session so its saved refresh token stops working
+    if (isSupabaseConfigured() && config.supabase.serviceRoleKey) {
+      try {
+        await getSupabaseAdmin().auth.admin.signOut(token, 'local');
+      } catch {
+        // token already expired: nothing to revoke
+      }
+    }
   }
   res.json({ success: true, message: 'Logged out successfully.' });
 });
