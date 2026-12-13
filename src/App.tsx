@@ -15,6 +15,7 @@ import { OrderReviewModal } from './components/OrderReviewModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { PickupAlertModal } from './components/PickupAlertModal';
 import { PICKUP_PARAM } from './utils/pickupQr';
+import { InstallAppPage, INSTALL_PARAM } from './components/InstallAppPage';
 import { AuthModal } from './components/AuthModal';
 import { ShopkeeperAccessModal } from './components/ShopkeeperAccessModal';
 import { ShopStatusControlModal } from './components/ShopStatusControlModal';
@@ -198,6 +199,25 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return getLegalPageFromPath(window.location.pathname);
   });
+
+  // "Download app" QR link (?install=1): show the install page first, before login
+  const [showInstallPage, setShowInstallPage] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && new URL(window.location.href).searchParams.has(INSTALL_PARAM);
+    } catch {
+      return false;
+    }
+  });
+  const handleCloseInstallPage = () => {
+    setShowInstallPage(false);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete(INSTALL_PARAM);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch {
+      // ignore
+    }
+  };
 
   // Public price calculator (/price-calculator), usable without logging in
   const [showPriceCalculator, setShowPriceCalculator] = useState<boolean>(() =>
@@ -857,6 +877,11 @@ export default function App() {
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // Install-app page from the download QR code (no login needed)
+  if (showInstallPage) {
+    return <InstallAppPage onContinue={handleCloseInstallPage} />;
+  }
 
   // Public price calculator (no login needed)
   if (showPriceCalculator) {
