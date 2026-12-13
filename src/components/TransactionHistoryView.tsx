@@ -1644,7 +1644,7 @@ export const TransactionHistoryView: React.FC<Props> = ({ orders, onViewReceipt 
                     type="text"
                     value={manualOrderId}
                     onChange={(e) => setManualOrderId(e.target.value)}
-                    placeholder="e.g. PE63893"
+                    placeholder="e.g. PE482915"
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 font-mono text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-[#C48B28]"
                   />
                 </div>

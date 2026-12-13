@@ -215,18 +215,50 @@ export function markInMemoryOrderPaid(
 
 
 
-const ORDER_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-
 /**
- * Generates an unpredictable order ID: "PE" + 8 random uppercase alphanumeric characters using crypto.
- * Existing legacy PE + 5 digit orders remain fully supported.
+ * Order ID = "PE" + 6 random digits, e.g. PE482915 (easy to type on the pickup keypad).
+ * Older orders keep their old IDs and still work.
+ * Order details always need login + ownership, and pickup needs the PIN, so short IDs are safe.
  */
 export function generateOrderId(): string {
-  let suffix = '';
-  for (let i = 0; i < 8; i++) {
-    suffix += ORDER_ID_ALPHABET[crypto.randomInt(0, ORDER_ID_ALPHABET.length)];
+  return `PE${crypto.randomInt(100000, 1000000)}`;
+}
+
+/** Tables that remember an order ID; a new ID must not match any of them (even after old orders are deleted). */
+const ORDER_ID_TABLES = ['orders', 'payments', 'wallet_transactions', 'order_feedback'] as const;
+
+async function isOrderIdTaken(orderId: string): Promise<boolean> {
+  if (inMemoryOrders.has(orderId)) return true;
+  if (!isSupabaseConfigured()) return false;
+  const supabase = getSupabaseAdmin();
+  const results = await Promise.all(
+    ORDER_ID_TABLES.map((table) =>
+      supabase.from(table).select('order_id', { count: 'exact', head: true }).eq('order_id', orderId)
+    )
+  );
+  for (const r of results) {
+    if (r.error) {
+      // Can't be sure it's free: treat as taken and try another number
+      console.warn('[ORDER_ID_CHECK_WARNING]', r.error.message);
+      return true;
+    }
+    if ((r.count || 0) > 0) return true;
   }
-  return `PE${suffix}`;
+  return false;
+}
+
+/** Picks a PE + 6 digit ID that has never been used. */
+export async function generateUniqueOrderId(): Promise<string> {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const candidate = generateOrderId();
+    if (!(await isOrderIdTaken(candidate))) return candidate;
+  }
+  // Practically never happens (900,000 possible IDs): fall back to 8 digits so the order still goes through
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidate = `PE${crypto.randomInt(10000000, 100000000)}`;
+    if (!(await isOrderIdTaken(candidate))) return candidate;
+  }
+  throw new PersistenceError('Could not create an order number right now. Please try again.');
 }
 
 function generatePickupCode(): string {
@@ -350,7 +382,7 @@ const createAndLockOrderHandler = async (req: AuthenticatedRequest, res: Respons
     safeOptions.color_pages_count = priceBreakdown.color_pages_count;
     safeOptions.bw_pages_count = priceBreakdown.bw_pages_count;
 
-    const orderId = generateOrderId();
+    const orderId = await generateUniqueOrderId();
     const systemId = `ord_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const pickupCode = generatePickupCode();
 

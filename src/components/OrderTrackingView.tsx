@@ -64,7 +64,7 @@ export const OrderTrackingView: React.FC<Props> = ({
       setOrder(found);
       setError(null);
     } else {
-      setError(`Order #${cleanId} not found. Please verify the Order ID (e.g. PE48291).`);
+      setError(`Order #${cleanId} not found. Please verify the Order ID (e.g. PE482915).`);
       setOrder(null);
     }
     setLoading(false);
@@ -142,7 +142,7 @@ export const OrderTrackingView: React.FC<Props> = ({
               required
               value={searchId}
               onChange={(e) => setSearchId(e.target.value)}
-              placeholder="e.g. PE48291"
+              placeholder="e.g. PE482915"
               className="w-full bg-slate-50 border border-slate-300 rounded-2xl pl-11 pr-4 py-3 text-sm font-mono font-bold text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#C48B28]"
             />
           </div>
