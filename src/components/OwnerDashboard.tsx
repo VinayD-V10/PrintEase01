@@ -267,10 +267,11 @@ export const OwnerDashboard: React.FC<Props> = ({
 
   // Filtered orders
   const filteredOrders = orders.filter((o) => {
-    // Unpaid orders that were auto-cancelled only show under "Cancelled"
+    // Only paid orders go in the work list. Unpaid, failed and cancelled orders only show under "Not paid".
+    const notPaid = !isOrderPaid(o) || o.order_status === 'CANCELLED';
     if (filterStatus === 'CANCELLED') {
-      if (o.order_status !== 'CANCELLED') return false;
-    } else if (o.order_status === 'CANCELLED') {
+      if (!notPaid) return false;
+    } else if (notPaid) {
       return false;
     }
     if (filterStatus !== 'ALL' && filterStatus !== 'CANCELLED') {
@@ -435,7 +436,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                 { id: 'PRINTING', label: 'Printing' },
                 { id: 'READY', label: 'Ready' },
                 { id: 'COMPLETED', label: 'Completed' },
-                { id: 'CANCELLED', label: 'Cancelled' },
+                { id: 'CANCELLED', label: 'Not paid' },
               ].map((filter) => (
                 <button
                   key={filter.id}
@@ -665,8 +666,14 @@ export const OwnerDashboard: React.FC<Props> = ({
                             </button>
                           ))}
 
+                        {!isPaid && (
+                          <div className="w-full px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold text-center">
+                            Not paid — do not print
+                          </div>
+                        )}
+
                         {/* 2. Start Printing */}
-                        {!isPrinting && !isReady && !isCompleted && (
+                        {isPaid && !isPrinting && !isReady && !isCompleted && (
                           <button
                             type="button"
                             onClick={() => handleUpdateStatus(order.id, 'PRINTING')}
@@ -678,7 +685,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                         )}
 
                         {/* 3. Mark as Ready for Pickup (Opens Section 23 confirmation) */}
-                        {!isReady && !isCompleted && (
+                        {isPaid && !isReady && !isCompleted && (
                           <button
                             type="button"
                             onClick={() => setReadyConfirmOrder(order)}
@@ -690,7 +697,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                         )}
 
                         {/* 4. Mark as Completed (Counter handover) */}
-                        {isReady && !isCompleted && (
+                        {isPaid && isReady && !isCompleted && (
                           <button
                             type="button"
                             onClick={() => handleUpdateStatus(order.id, 'COMPLETED')}
