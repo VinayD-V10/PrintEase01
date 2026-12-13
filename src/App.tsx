@@ -14,6 +14,7 @@ import { HeroHeader } from './components/HeroHeader';
 import { OrderReviewModal } from './components/OrderReviewModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { PickupAlertModal } from './components/PickupAlertModal';
+import { PICKUP_PARAM } from './utils/pickupQr';
 import { AuthModal } from './components/AuthModal';
 import { ShopkeeperAccessModal } from './components/ShopkeeperAccessModal';
 import { ShopStatusControlModal } from './components/ShopStatusControlModal';
@@ -319,6 +320,21 @@ export default function App() {
 
   // Shopkeeper sub-tabs
   const [shopkeeperTab, setShopkeeperTab] = useState<ShopkeeperTab>('queue');
+
+  // Pickup QR link opened with the phone camera (?pickup=ORDER-PIN). Read once, then removed from the address bar.
+  const [pendingPickupScan, setPendingPickupScan] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const url = new URL(window.location.href);
+      const value = url.searchParams.get(PICKUP_PARAM);
+      if (!value) return null;
+      url.searchParams.delete(PICKUP_PARAM);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      return value;
+    } catch {
+      return null;
+    }
+  });
   // When orders were last loaded from the server, and the error if loading failed
   const [ordersSync, setOrdersSync] = useState<{ loadedAt: string | null; error: string | null }>({
     loadedAt: null,
@@ -533,6 +549,22 @@ export default function App() {
     fetchShopStatus();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Owner opened a pickup QR link: go straight to the pickup counter screen. Students: ignore it.
+  useEffect(() => {
+    if (!pendingPickupScan || !currentUser) return;
+    const isOwner = currentUser.role === 'admin' || currentUser.role === 'staff';
+    if (!isOwner) {
+      setPendingPickupScan(null);
+      return;
+    }
+    if (portal !== 'shopkeeper') {
+      setPortal('shopkeeper');
+      localStorage.setItem('printease_portal_mode', 'shopkeeper');
+    }
+    setShopkeeperTab('kiosk');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPickupScan, currentUser]);
 
   // 4. Fetch Orders & Notifications with strict per-customer isolation & 7-day retention
   const fetchOrdersAndNotifications = async (
@@ -1024,6 +1056,8 @@ export default function App() {
                   orders={orders}
                   onRefreshOrders={fetchOrdersAndNotifications}
                   onViewReceipt={(ord) => setReceiptOrder(ord)}
+                  initialScan={pendingPickupScan}
+                  onInitialScanHandled={() => setPendingPickupScan(null)}
                 />
               )}
 
