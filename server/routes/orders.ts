@@ -7,7 +7,8 @@ import { optionalAuth, requireAuth, requireOwner, AuthenticatedRequest } from '.
 import { orderLookupRateLimiter, queueRateLimiter, feedbackRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
 import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '../pricing';
 import { getActivePricing } from './pricing';
-import { getServerUploadedFileMeta } from './upload';
+import { getServerUploadedFileMeta, forgetCachedFile } from './upload';
+import { config } from '../config';
 import { backupOrderPaymentsBeforeOrderDelete } from './payments';
 import { deductPaperForOrder } from './paperStock';
 import { Order, OrderStatus, PrintOptions, OrderExtraFile } from '../../src/types/printease';
@@ -111,8 +112,73 @@ export async function purgeExpiredOrders(force = false): Promise<number> {
   }
 
   await cancelStaleUnpaidOrders(now);
+  await purgeUnpaidAndExpiredFiles(now);
 
   return purgedCount;
+}
+
+const FILE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const SHOP_PAID = new Set(['PAID', 'SUCCESS']);
+
+/**
+ * Deletes customer documents from storage:
+ *  - every file older than 7 days (the promise shown to customers), and
+ *  - files never paid for: older than the unpaid limit and not used by any PAID order.
+ * The shop never receives unpaid files, and they do not stay in storage.
+ */
+export async function purgeUnpaidAndExpiredFiles(now = Date.now()): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+  // 2 extra hours so a file is never removed while its order can still be paid
+  const unpaidCutoffIso = new Date(now - (UNPAID_CANCEL_HOURS + 2) * 60 * 60 * 1000).toISOString();
+  const retentionCutoffMs = now - FILE_RETENTION_MS;
+  let removed = 0;
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: candidates, error } = await supabase
+      .from('uploaded_files')
+      .select('id, storage_path, created_at')
+      .lt('created_at', unpaidCutoffIso)
+      .order('created_at', { ascending: true })
+      .limit(1000);
+    if (error || !Array.isArray(candidates) || candidates.length === 0) return 0;
+
+    // Files used by a paid order inside the 7-day window must stay
+    const { data: paidOrders, error: ordersErr } = await supabase
+      .from('orders')
+      .select('file_id, options, payment_status')
+      .in('payment_status', Array.from(SHOP_PAID))
+      .gte('created_at', new Date(retentionCutoffMs).toISOString());
+    if (ordersErr) return 0; // never delete when we cannot see which files are paid
+    const paidFileIds = new Set<string>();
+    for (const o of paidOrders || []) {
+      if (o.file_id) paidFileIds.add(String(o.file_id));
+      const extras = (o as any).options?.extra_files;
+      if (Array.isArray(extras)) extras.forEach((f: any) => f?.file_id && paidFileIds.add(String(f.file_id)));
+    }
+
+    const toDelete = candidates.filter(
+      (f: any) => new Date(f.created_at).getTime() < retentionCutoffMs || !paidFileIds.has(String(f.id))
+    );
+    if (toDelete.length === 0) return 0;
+
+    const paths = toDelete.map((f: any) => f.storage_path).filter(Boolean);
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error: rmErr } = await supabase.storage.from(config.supabase.storageBucket).remove(paths.slice(i, i + 100));
+      if (rmErr) {
+        console.warn('[FILE_PURGE_STORAGE_WARNING]', rmErr.message);
+        return 0; // keep the records so we try again next time
+      }
+    }
+    const ids = toDelete.map((f: any) => String(f.id));
+    const { error: delErr } = await supabase.from('uploaded_files').delete().in('id', ids);
+    if (delErr) console.warn('[FILE_PURGE_DB_WARNING]', delErr.message);
+    ids.forEach((id) => forgetCachedFile(id));
+    removed = ids.length;
+    console.log(`[FILE_PURGE] deleted ${removed} file(s) (unpaid or older than 7 days)`);
+  } catch (err) {
+    console.warn('[FILE_PURGE_WARNING]', err);
+  }
+  return removed;
 }
 
 // Unpaid orders are cancelled automatically after this many hours (owner can change with UNPAID_CANCEL_HOURS)
@@ -728,11 +794,15 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
   const verifiedEmail = (user.email || '').trim().toLowerCase();
 
   try {
-    const orders = await fetchActiveOrders({
+    const allOrders = await fetchActiveOrders({
       isOwner,
       userId: user.id,
       queryEmail: verifiedEmail,
     });
+    // The shop sees an order (and its file) only after the customer has paid
+    const orders = isOwner
+      ? allOrders.filter((o) => ['PAID', 'SUCCESS', 'REFUNDED'].includes(String(o.payment_status || '').toUpperCase()))
+      : allOrders;
     res.json({ orders, loaded_at: new Date().toISOString() });
   } catch (err: any) {
     console.error('[ORDERS_LIST_ERROR]', err);
