@@ -24,6 +24,22 @@ export function createApp() {
 
   // Trust first reverse proxy (Render / Vercel / Cloud Run) so express-rate-limit identifies real client IPs
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  // Basic security headers for every API response
+  app.use((req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (config.isProduction) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    // Personal data (orders, payments, documents) must never be kept by shared caches; routes may override
+    if (req.path.startsWith('/api')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
 
   // -------------------------------------------------------------
   // Strict Exact-Match CORS Allow-List
