@@ -120,7 +120,7 @@ export async function validateAndInspectFile(
 export async function uploadToPrivateStorage(
   validated: ValidatedFile,
   userId?: string
-): Promise<{ storagePath: string; fileId: string; signedUrl?: string; storedInCloud: boolean }> {
+): Promise<{ storagePath: string; fileId: string; storedInCloud: boolean }> {
   const bucketName = config.supabase.storageBucket;
   const fileId = validated.fileId;
 
@@ -154,15 +154,11 @@ export async function uploadToPrivateStorage(
         throw new Error(`Failed to upload to secure storage: ${uploadError.message}`);
       }
 
-      // Generate a 1-hour signed URL
-      const { data: signedData } = await supabase.storage
-        .from(bucketName)
-        .createSignedUrl(validated.storagePath, 3600);
-
+      // No link is handed out at upload time: files are only served through the
+      // login-checked download route (or a 60-second signed link created at that moment).
       return {
         storagePath: validated.storagePath,
         fileId,
-        signedUrl: signedData?.signedUrl,
         storedInCloud: true,
       };
     } catch (err: any) {
@@ -244,12 +240,15 @@ export async function findStoragePathByFileId(fileId: string): Promise<string | 
   }
 }
 
+/** Signed document links expire after 60 seconds: long enough to start the download, too short to share. */
+export const SIGNED_URL_TTL_SECONDS = 60;
+
 /**
- * Generates a time-limited signed URL for authorized download/preview
+ * Generates a short-lived signed URL, only after the caller's login and ownership were checked
  */
 export async function getDocumentSignedUrl(
   storagePath: string,
-  expiresInSeconds = 3600,
+  expiresInSeconds = SIGNED_URL_TTL_SECONDS,
   downloadFilename?: string
 ): Promise<string | null> {
   if (!isSupabaseConfigured()) {

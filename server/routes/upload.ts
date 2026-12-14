@@ -7,6 +7,7 @@ import {
   validateAndInspectFile,
   uploadToPrivateStorage,
   getDocumentSignedUrl,
+  SIGNED_URL_TTL_SECONDS,
   downloadFromPrivateStorage,
   findStoragePathByFileId,
 } from '../storage';
@@ -365,7 +366,6 @@ const handleUploadPost = [
         page_count: validated.pageCount,
         page_count_source: validated.pageCountSource,
         storage_path: uploadResult.storagePath,
-        signed_url: uploadResult.signedUrl,
         stored_in_cloud: uploadResult.storedInCloud,
         expires_at: sevenDaysLater,
         created_at: new Date().toISOString(),
@@ -494,7 +494,7 @@ router.get('/download/:fileId', requireAuth, async (req: AuthenticatedRequest, r
             return;
           }
 
-          const signedUrl = await getDocumentSignedUrl(storagePath, 3600, sanitizeDownloadFilename(originalName));
+          const signedUrl = await getDocumentSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS, sanitizeDownloadFilename(originalName));
           if (signedUrl) {
             res.redirect(signedUrl);
             return;
@@ -546,7 +546,7 @@ router.get('/:fileId/signed-url', requireAuth, async (req: AuthenticatedRequest,
         file_id: fileId,
         file_name: meta.originalName,
         signed_url: `/api/files/download/${fileId}`,
-        expires_in_seconds: 3600,
+        expires_in_seconds: SIGNED_URL_TTL_SECONDS,
       });
       return;
     }
@@ -570,7 +570,7 @@ router.get('/:fileId/signed-url', requireAuth, async (req: AuthenticatedRequest,
       return;
     }
 
-    const signedUrl = await getDocumentSignedUrl(storagePath, 3600, record?.original_name || meta?.originalName);
+    const signedUrl = await getDocumentSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS, record?.original_name || meta?.originalName);
     if (!signedUrl) {
       res.status(500).json({ error: 'Could not generate signed access URL for this document.' });
       return;
@@ -581,7 +581,7 @@ router.get('/:fileId/signed-url', requireAuth, async (req: AuthenticatedRequest,
       file_id: fileId,
       file_name: record?.original_name || meta?.originalName || fileId,
       signed_url: signedUrl,
-      expires_in_seconds: 3600,
+      expires_in_seconds: SIGNED_URL_TTL_SECONDS,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to retrieve document URL.' });
