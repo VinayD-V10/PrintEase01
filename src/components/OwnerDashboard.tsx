@@ -43,6 +43,81 @@ function buildWhatsAppLink(order: Order): string | null {
     : `Hi ${name}, we received your ${SHOP_INFO.name} print order #${order.order_id}. We'll message you when it's ready. Pickup code: ${order.pickup_code}.`;
   return `https://wa.me/91${local}?text=${encodeURIComponent(message)}`;
 }
+/** Print settings the customer chose, shown to the owner when the print window opens. */
+function printSettingsHint(order: Order): string {
+  const o = order.options;
+  const parts: string[] = [
+    o.paper_size,
+    o.color_type === 'COLOR' ? 'Colour' : o.color_type === 'MIXED' ? 'Mixed colour' : 'Black & White',
+    o.side_type === 'DOUBLE' ? 'Both sides' : 'One side',
+    `${o.copies} ${o.copies === 1 ? 'copy' : 'copies'}`,
+  ];
+  if (o.page_range) parts.push(`pages ${o.page_range}`);
+  if (o.pages_per_sheet && o.pages_per_sheet > 1) parts.push(`${o.pages_per_sheet} pages per side`);
+  return parts.join(' • ');
+}
+
+const isPhoneOrTablet = () => /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+
+let activePrintFrame: { iframe: HTMLIFrameElement; urls: string[] } | null = null;
+
+function clearPrintFrame() {
+  if (!activePrintFrame) return;
+  activePrintFrame.iframe.remove();
+  activePrintFrame.urls.forEach((u) => URL.revokeObjectURL(u));
+  activePrintFrame = null;
+}
+
+/**
+ * Opens the computer's print window for a PDF, photo or .txt file, without saving it first.
+ * Returns false for files a browser cannot print by itself (Word files).
+ */
+function printFileInBrowser(blob: Blob, fileName: string, landscape: boolean): boolean {
+  const name = fileName.toLowerCase();
+  const type = (blob.type || '').toLowerCase();
+  const isPdf = type === 'application/pdf' || name.endsWith('.pdf');
+  const isImage = type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name);
+  const isText = type.startsWith('text/plain') || name.endsWith('.txt');
+  if (!isPdf && !isImage && !isText) return false;
+
+  clearPrintFrame();
+  const urls: string[] = [];
+  const fileUrl = URL.createObjectURL(
+    isPdf ? new Blob([blob], { type: 'application/pdf' }) : isText ? new Blob([blob], { type: 'text/plain;charset=utf-8' }) : blob
+  );
+  urls.push(fileUrl);
+  let frameUrl = fileUrl;
+  if (isImage) {
+    const safeTitle = fileName.replace(/[<>&"]/g, '');
+    const html = `<!doctype html><html><head><title>${safeTitle}</title><style>@page{size:A4 ${landscape ? 'landscape' : 'portrait'};margin:8mm}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center}img{max-width:100%;max-height:100vh;object-fit:contain}</style></head><body><img src="${fileUrl}" alt=""></body></html>`;
+    frameUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    urls.push(frameUrl);
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+  iframe.onload = () => {
+    // Give the PDF viewer a moment to finish drawing before printing
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        window.open(fileUrl, '_blank', 'noopener');
+      }
+    }, isPdf ? 700 : 150);
+  };
+  iframe.src = frameUrl;
+  document.body.appendChild(iframe);
+  activePrintFrame = { iframe, urls };
+  // The print window keeps using the file; clean up much later (or at the next print)
+  setTimeout(() => {
+    if (activePrintFrame?.iframe === iframe) clearPrintFrame();
+  }, 10 * 60 * 1000);
+  return true;
+}
+
 import {
   computeOwnerDashboardStats,
   getOrderRetentionDaysLeft,
@@ -104,11 +179,11 @@ export const OwnerDashboard: React.FC<Props> = ({
     setPricingForm(pricing);
   }, [pricing]);
 
-  const showNotice = (type: 'success' | 'error', text: string) => {
+  const showNotice = (type: 'success' | 'error', text: string, durationMs = 4500) => {
     setActionNotice({ type, text });
     setTimeout(() => {
       setActionNotice((curr) => (curr?.text === text ? null : curr));
-    }, 4500);
+    }, durationMs);
   };
 
   // Keep pricing/log hook clean without calling removed /api/audit-logs route
@@ -201,11 +276,14 @@ export const OwnerDashboard: React.FC<Props> = ({
     }
   };
 
-  // Handle authorized file download with 7-day retention check and real binary verification
-  const handleDownloadFile = async (order: Order, extra?: { file_id: string; file_name: string }) => {
+  // Fetch the customer's original file (login + owner check on the server)
+  const fetchOrderFile = async (
+    order: Order,
+    extra?: { file_id: string; file_name: string }
+  ): Promise<{ blob: Blob; fileName: string } | null> => {
     if (order.file_deleted) {
       showNotice('error', 'This document was automatically deleted after the 7-day retention period.');
-      return;
+      return null;
     }
     const cleanFileId = extra ? extra.file_id : order.file_id || order.id;
     const targetFileName = (extra ? extra.file_name : order.file_name) || 'document.pdf';
@@ -225,26 +303,71 @@ export const OwnerDashboard: React.FC<Props> = ({
           // ignore parse error
         }
         showNotice('error', errMessage);
-        return;
+        return null;
       }
 
       const blob = await res.blob();
       if (!blob || blob.size === 0) {
         showNotice('error', 'Downloaded file is empty. Please ask the customer to re-upload.');
-        return;
+        return null;
       }
-
-      const objectUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objectUrl;
-      a.download = targetFileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
-      showNotice('success', `Downloaded "${targetFileName}" successfully.`);
+      return { blob, fileName: targetFileName };
     } catch (err: any) {
       showNotice('error', err?.message || 'Failed to download document. Please check your connection and try again.');
+      return null;
+    }
+  };
+
+  const saveBlobAsFile = (blob: Blob, fileName: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+  };
+
+  // Small download icon: save the original file
+  const handleDownloadFile = async (order: Order, extra?: { file_id: string; file_name: string }) => {
+    const file = await fetchOrderFile(order, extra);
+    if (!file) return;
+    saveBlobAsFile(file.blob, file.fileName);
+    showNotice('success', `Downloaded "${file.fileName}" successfully.`);
+  };
+
+  // Main button: send the file straight to the print window
+  const [printingFileKey, setPrintingFileKey] = useState<string | null>(null);
+  const handlePrintFile = async (order: Order, extra?: { file_id: string; file_name: string }) => {
+    if (!isOrderPaid(order)) {
+      showNotice('error', 'This order is not paid yet. Print only after the customer pays.');
+      return;
+    }
+    const key = `${order.id}:${extra?.file_id || 'main'}`;
+    setPrintingFileKey(key);
+    try {
+      const file = await fetchOrderFile(order, extra);
+      if (!file) return;
+      const hint = printSettingsHint(order);
+      // Printing the file also moves a new order to "Printing" (no separate button needed)
+      if (!['PRINTING', 'BINDING', 'READY_FOR_PICKUP', 'COMPLETED'].includes(order.order_status)) {
+        await handleUpdateStatus(order.id, 'PRINTING');
+      }
+      if (isPhoneOrTablet()) {
+        saveBlobAsFile(file.blob, file.fileName);
+        showNotice('success', `Saved "${file.fileName}". Open it and tap Print. Use: ${hint}`, 10000);
+        return;
+      }
+      const opened = printFileInBrowser(file.blob, file.fileName, order.options.orientation === 'LANDSCAPE');
+      if (opened) {
+        showNotice('success', `Print window opened. Set: ${hint}`, 10000);
+      } else {
+        saveBlobAsFile(file.blob, file.fileName);
+        showNotice('success', `Word files can't print from the browser. Saved "${file.fileName}" — open it and press Ctrl+P. Use: ${hint}`, 10000);
+      }
+    } finally {
+      setPrintingFileKey(null);
     }
   };
 
@@ -329,7 +452,8 @@ export const OwnerDashboard: React.FC<Props> = ({
 
       {actionNotice && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 animate-fade-in ${
+          role="status"
+          className={`fixed left-1/2 -translate-x-1/2 bottom-24 z-50 w-[92%] max-w-lg shadow-lg p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 animate-fade-in ${
             actionNotice.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
@@ -538,7 +662,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                               {order.customer_name}
                             </span>
                             <span className="text-slate-500 text-[11px] block">
-                              {order.customer_phone || order.customer_email}
+                              {order.customer_email || order.customer_phone}
                             </span>
                             {buildWhatsAppLink(order) && (
                               <a
@@ -643,28 +767,36 @@ export const OwnerDashboard: React.FC<Props> = ({
                             <span>File Expired</span>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadFile(order)}
-                            className="w-full px-4 py-2 bg-[#C48B28] hover:bg-[#A9741D] text-[#FFF5E1] text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>{order.options.extra_files?.length ? 'Download File 1' : 'Download File'}</span>
-                          </button>
+                          [
+                            { file: undefined as undefined | { file_id: string; file_name: string }, label: order.options.extra_files?.length ? 'Print File 1' : 'Print', name: order.file_name },
+                            ...(order.options.extra_files || []).map((f, i) => ({ file: f, label: `Print File ${i + 2}`, name: f.file_name })),
+                          ].map(({ file, label, name }) => {
+                            const busy = printingFileKey === `${order.id}:${file?.file_id || 'main'}`;
+                            return (
+                              <div key={file?.file_id || 'main'} className="w-full flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintFile(order, file)}
+                                  disabled={!isPaid || busy}
+                                  className="flex-1 px-4 py-2 bg-[#C48B28] hover:bg-[#A9741D] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-[#FFF5E1] text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                  title={isPaid ? `Print ${name}` : 'Not paid yet'}
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>{busy ? 'Opening…' : label}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadFile(order, file)}
+                                  className="py-2 px-2.5 text-slate-600 hover:text-[#C48B28] hover:bg-slate-50 border border-slate-200 rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                                  title={`Download ${name}`}
+                                  aria-label={`Download ${name}`}
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })
                         )}
-                        {!order.file_deleted &&
-                          (order.options.extra_files || []).map((f, i) => (
-                            <button
-                              key={f.file_id}
-                              type="button"
-                              onClick={() => handleDownloadFile(order, f)}
-                              className="w-full px-4 py-2 bg-[#C48B28]/85 hover:bg-[#A9741D] text-[#FFF5E1] text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                              title={f.file_name}
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download File {i + 2}</span>
-                            </button>
-                          ))}
 
                         {!isPaid && (
                           <div className="w-full px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[11px] font-bold text-center">
@@ -672,17 +804,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                           </div>
                         )}
 
-                        {/* 2. Start Printing */}
-                        {isPaid && !isPrinting && !isReady && !isCompleted && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(order.id, 'PRINTING')}
-                            className="w-full px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>Start Printing</span>
-                          </button>
-                        )}
+                        {/* 2. "Print" above also marks the order as Printing */}
 
                         {/* 3. Mark as Ready for Pickup (Opens Section 23 confirmation) */}
                         {isPaid && !isReady && !isCompleted && (
@@ -1079,57 +1201,8 @@ export const OwnerDashboard: React.FC<Props> = ({
 
       {/* REVENUE BREAKDOWN & LIVE ORDER METRICS (Moved to bottom of page) */}
       <div className="space-y-4 pt-4 border-t border-[#C48B28]/25">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Online Gateway
-            </span>
-            <div className="text-xl font-black text-purple-700 mt-1">
-              ₹{stats?.online_payments_revenue || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">
-              {stats?.online_payments_count || 0} transactions
-            </span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Wallet Payments
-            </span>
-            <div className="text-xl font-black text-emerald-700 mt-1">
-              ₹{stats?.wallet_payments_revenue || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">
-              {stats?.wallet_payments_count || 0} wallet debits
-            </span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Combined Turnover
-            </span>
-            <div className="text-xl font-black text-[#C48B28] mt-1">
-              ₹{stats?.today_revenue || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">
-              Today&apos;s gross collection
-            </span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Refunds Processed
-            </span>
-            <div className="text-xl font-black text-slate-700 mt-1">
-              ₹{stats?.refunds_amount || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">
-              Automated wallet credits
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        {/* Only the 4 numbers that matter during the day (full money details are in Payments / Sales) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
               Today&apos;s Revenue
@@ -1137,31 +1210,17 @@ export const OwnerDashboard: React.FC<Props> = ({
             <div className="text-2xl font-black text-emerald-600 mt-1">
               ₹{stats?.today_revenue || 0}
             </div>
-            <span className="text-[10px] text-slate-400">
-              {stats?.today_orders || 0} tasks today
-            </span>
+            <span className="text-[11px] text-slate-400">{stats?.today_orders || 0} orders today</span>
           </div>
-
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              New Paid Orders
+              To Print
             </span>
             <div className="text-2xl font-black text-[#C48B28] mt-1">
               {stats?.paid_orders || 0}
             </div>
-            <span className="text-[10px] text-slate-400">Ready to print</span>
+            <span className="text-[11px] text-slate-400">{stats?.printing_orders ? `${stats.printing_orders} printing now` : 'Paid, waiting'}</span>
           </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Currently Printing
-            </span>
-            <div className="text-2xl font-black text-amber-600 mt-1">
-              {stats?.printing_orders || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">In machine</span>
-          </div>
-
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
               Ready for Pickup
@@ -1169,27 +1228,16 @@ export const OwnerDashboard: React.FC<Props> = ({
             <div className="text-2xl font-black text-emerald-700 mt-1">
               {stats?.ready_orders || 0}
             </div>
-            <span className="text-[10px] text-slate-400">Waiting for student</span>
+            <span className="text-[11px] text-slate-400">Waiting for student</span>
           </div>
-
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Completed
-            </span>
-            <div className="text-2xl font-black text-slate-800 mt-1">
-              {stats?.completed_orders || 0}
-            </div>
-            <span className="text-[10px] text-slate-400">Handed over</span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Weekly Revenue
+              This Week
             </span>
             <div className="text-2xl font-black text-[#C48B28] mt-1">
               ₹{stats?.weekly_revenue || 0}
             </div>
-            <span className="text-[10px] text-slate-400">Past 7 days</span>
+            <span className="text-[11px] text-slate-400">Past 7 days</span>
           </div>
         </div>
 
@@ -1405,14 +1453,26 @@ export const OwnerDashboard: React.FC<Props> = ({
                   <span>🔒 Auto-Deleted (7d)</span>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => handleDownloadFile(selectedOrder)}
-                  className="w-1/2 py-2.5 bg-[#C48B28] hover:bg-[#A9741D] text-[#FFF5E1] text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Download File</span>
-                </button>
+                <div className="w-1/2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handlePrintFile(selectedOrder)}
+                    disabled={!isOrderPaid(selectedOrder)}
+                    className="flex-1 py-2.5 bg-[#C48B28] hover:bg-[#A9741D] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-[#FFF5E1] text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Print</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFile(selectedOrder)}
+                    className="py-2.5 px-3 text-slate-600 hover:text-[#C48B28] hover:bg-white border border-slate-200 rounded-xl transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                    title="Download file"
+                    aria-label="Download file"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                </div>
               )}
 
               <button
