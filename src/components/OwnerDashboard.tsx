@@ -390,7 +390,7 @@ export const OwnerDashboard: React.FC<Props> = ({
 
   // Filtered orders
   const filteredOrders = orders.filter((o) => {
-    // Only paid orders go in the work list. Unpaid, failed and cancelled orders only show under "Not paid".
+    // Only paid orders reach the shop (the server hides unpaid ones). Cancelled or refunded paid orders show under "Cancelled".
     const notPaid = !isOrderPaid(o) || o.order_status === 'CANCELLED';
     if (filterStatus === 'CANCELLED') {
       if (!notPaid) return false;
@@ -560,7 +560,7 @@ export const OwnerDashboard: React.FC<Props> = ({
                 { id: 'PRINTING', label: 'Printing' },
                 { id: 'READY', label: 'Ready' },
                 { id: 'COMPLETED', label: 'Completed' },
-                { id: 'CANCELLED', label: 'Not paid' },
+                { id: 'CANCELLED', label: 'Cancelled' },
               ].map((filter) => (
                 <button
                   key={filter.id}
