@@ -206,13 +206,82 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
  *  - The authenticated user who uploaded the file (uploader user_id === user.id)
  *  - The customer who placed an order referencing this file_id
  */
+const SHOP_PAID_STATUSES = new Set(['PAID', 'SUCCESS']);
+
+function orderUsesFile(order: any, fileId: string): boolean {
+  if (!order) return false;
+  if (order.file_id === fileId) return true;
+  const extras = order.options?.extra_files;
+  return Array.isArray(extras) && extras.some((f: any) => f?.file_id === fileId);
+}
+
+/**
+ * True when at least one PAID order uses this file. The shop only receives a customer's
+ * document after payment: before that it is visible to nobody but the customer.
+ */
+export async function isFileInPaidOrder(fileId: string): Promise<boolean> {
+  try {
+    const { inMemoryOrders } = await import('./orders');
+    for (const order of new Set(inMemoryOrders.values())) {
+      if (orderUsesFile(order, fileId) && SHOP_PAID_STATUSES.has(String(order.payment_status || '').toUpperCase())) {
+        return true;
+      }
+    }
+  } catch {
+    // orders module not ready
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = getSupabaseAdmin();
+      const [mainRes, extraRes] = await Promise.all([
+        supabase.from('orders').select('payment_status').eq('file_id', fileId).limit(10),
+        supabase
+          .from('orders')
+          .select('payment_status')
+          .contains('options', { extra_files: [{ file_id: fileId }] })
+          .limit(10),
+      ]);
+      const rows = [...(mainRes.data || []), ...(extraRes.data || [])];
+      return rows.some((r: any) => SHOP_PAID_STATUSES.has(String(r.payment_status || '').toUpperCase()));
+    } catch (err) {
+      console.warn('[FILE_PAID_CHECK_WARNING]', err);
+    }
+  }
+  return false;
+}
+
+/** Removes a file from this server's memory and disk caches. */
+export function forgetCachedFile(fileId: string): void {
+  inMemoryUploadedFiles.delete(fileId);
+  const paths = getConfinedCachePaths(fileId);
+  if (!paths) return;
+  for (const p of [paths.dataPath, paths.metaPath]) {
+    try {
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function fileAccessDeniedMessage(user: AuthUser): string {
+  return user.role === 'admin' || user.role === 'staff'
+    ? 'This file is not paid for yet. The shop gets it only after the customer pays.'
+    : 'You do not have permission to access this file.';
+}
+
 async function canUserAccessFile(
   fileId: string,
   user: AuthUser,
-  knownUploaderId?: string | null
+  knownUploaderId?: string | null,
+  purpose: 'read' | 'delete' = 'read'
 ): Promise<boolean> {
   if (user.role === 'admin' || user.role === 'staff') {
-    return true;
+    if (purpose === 'delete') return true;
+    // The uploader can always open their own file; the shop only after payment
+    if (knownUploaderId && knownUploaderId === user.id) return true;
+    return isFileInPaidOrder(fileId);
   }
 
   if (knownUploaderId && knownUploaderId === user.id) {
@@ -418,7 +487,7 @@ router.get('/download/:fileId', requireAuth, async (req: AuthenticatedRequest, r
     if (memoryFile) {
       const allowed = await canUserAccessFile(fileId, user, memoryFile.userId);
       if (!allowed) {
-        res.status(403).json({ error: 'You do not have permission to access this file.' });
+        res.status(403).json({ error: fileAccessDeniedMessage(user) });
         return;
       }
       sendBinary(memoryFile.buffer, memoryFile.originalName || requestedName, memoryFile.mimeType);
@@ -430,7 +499,7 @@ router.get('/download/:fileId', requireAuth, async (req: AuthenticatedRequest, r
     if (diskFile) {
       const allowed = await canUserAccessFile(fileId, user, diskFile.userId);
       if (!allowed) {
-        res.status(403).json({ error: 'You do not have permission to access this file.' });
+        res.status(403).json({ error: fileAccessDeniedMessage(user) });
         return;
       }
       inMemoryUploadedFiles.set(fileId, diskFile);
@@ -465,7 +534,7 @@ router.get('/download/:fileId', requireAuth, async (req: AuthenticatedRequest, r
         // Enforce ownership BEFORE reading or streaming file bytes
         const allowed = await canUserAccessFile(fileId, user, recordUserId);
         if (!allowed) {
-          res.status(403).json({ error: 'You do not have permission to access this file.' });
+          res.status(403).json({ error: fileAccessDeniedMessage(user) });
           return;
         }
 
@@ -538,7 +607,7 @@ router.get('/:fileId/signed-url', requireAuth, async (req: AuthenticatedRequest,
       }
       const allowed = await canUserAccessFile(fileId, user, meta.userId);
       if (!allowed) {
-        res.status(403).json({ error: 'You do not have permission to access this file.' });
+        res.status(403).json({ error: fileAccessDeniedMessage(user) });
         return;
       }
       res.json({
@@ -560,7 +629,7 @@ router.get('/:fileId/signed-url', requireAuth, async (req: AuthenticatedRequest,
 
     const allowed = await canUserAccessFile(fileId, user, record?.user_id ?? meta?.userId ?? null);
     if (!allowed) {
-      res.status(403).json({ error: 'You do not have permission to access this file.' });
+      res.status(403).json({ error: fileAccessDeniedMessage(user) });
       return;
     }
 
@@ -619,28 +688,14 @@ router.delete('/:fileId', requireAuth, async (req: AuthenticatedRequest, res: Re
       }
     }
 
-    const allowed = await canUserAccessFile(fileId, user, recordUserId);
+    const allowed = await canUserAccessFile(fileId, user, recordUserId, 'delete');
     if (!allowed) {
       res.status(403).json({ error: 'You do not have permission to delete this file.' });
       return;
     }
 
-    // Remove from in-memory cache
-    inMemoryUploadedFiles.delete(fileId);
-
-    // Remove from confined disk cache
-    try {
-      const binPath = path.resolve(UPLOAD_CACHE_DIR, `${fileId}.bin`);
-      const metaPath = path.resolve(UPLOAD_CACHE_DIR, `${fileId}.meta.json`);
-      if (binPath.startsWith(UPLOAD_CACHE_DIR + path.sep) && fs.existsSync(binPath)) {
-        fs.unlinkSync(binPath);
-      }
-      if (metaPath.startsWith(UPLOAD_CACHE_DIR + path.sep) && fs.existsSync(metaPath)) {
-        fs.unlinkSync(metaPath);
-      }
-    } catch {
-      // Ignore disk cache cleanup errors
-    }
+    // Remove from this server's memory and disk caches
+    forgetCachedFile(fileId);
 
     // Remove from Supabase Storage & mark record deleted
     if (isSupabaseConfigured()) {
