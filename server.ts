@@ -7,6 +7,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import app from './server/app';
 import { runGatewayCrashRecoverySync } from './server/routes/payments';
+import { purgeExpiredOrders } from './server/routes/orders';
 import { checkDatabase, getSupabaseProjectRef } from './server/routes/health';
 
 // Global Process Crash Prevention
@@ -86,6 +87,11 @@ async function bootstrapServer() {
         }
       })
       .catch((err) => console.error('[DATABASE_PROBLEM]', err?.message || err));
+
+    // Hourly clean-up even when nobody opens the site: unpaid orders, unpaid files, files older than 7 days
+    setInterval(() => {
+      purgeExpiredOrders(true).catch((err) => console.warn('[SCHEDULED_PURGE_WARNING]', err?.message || err));
+    }, 60 * 60 * 1000).unref();
 
     // Automatic crash-recovery sync: reconcile any pending/missed gateway payments after server restart
     setTimeout(() => {
