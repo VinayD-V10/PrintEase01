@@ -104,19 +104,11 @@ export const PickupKioskView: React.FC<Props> = ({
     }
   }, [initialScan, orders.length, handleScanResult, onInitialScanHandled]);
 
-  const handleKeypadPress = (val: string) => {
-    if (val === 'CLEAR') {
-      setSearchInput('');
-      setSelectedOrder(null);
-      setErrorMessage(null);
-      setSuccessMessage(null);
-    } else if (val === 'BACK') {
-      const next = searchInput.slice(0, -1);
-      handleSearch(next);
-    } else {
-      const next = searchInput + val;
-      handleSearch(next);
-    }
+  const handleClear = () => {
+    setSearchInput('');
+    setSelectedOrder(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
   };
 
   // Mark order as collected (strictly server-backed)
@@ -192,7 +184,7 @@ export const PickupKioskView: React.FC<Props> = ({
 
       {/* Main Kiosk Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-        {/* Left Side: Input & Touch Keypad (7 cols) */}
+        {/* Left Side: Typed search (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-3xl p-4 sm:p-8 shadow-sm border border-slate-200 space-y-5">
           <div>
             <button
@@ -216,41 +208,26 @@ export const PickupKioskView: React.FC<Props> = ({
                 type="text"
                 value={searchInput}
                 onChange={(e) => handleSearch(e.target.value)}
-                placeholder="e.g. PE482915 or PIN"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') handleClear();
+                }}
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Order ID or pickup PIN"
+                placeholder="Type order ID (PE482915) or PIN"
                 className="w-full text-lg sm:text-2xl font-mono font-black text-slate-900 bg-slate-50 border-2 border-slate-300 focus:border-amber-500 focus:bg-white rounded-2xl px-4 py-3.5 pl-12 outline-none transition-all shadow-inner tracking-wider"
               />
               <Search className="w-6 h-6 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               {searchInput && (
                 <button
                   type="button"
-                  onClick={() => handleKeypadPress('CLEAR')}
+                  onClick={handleClear}
                   className="absolute right-3 top-1/2 -translate-y-1/2 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                 >
                   Clear
                 </button>
               )}
-            </div>
-          </div>
-
-          {/* Touch-Friendly On-Screen Keypad */}
-          <div className="pt-2 border-t border-slate-100">
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'PE', '0', 'BACK'].map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => handleKeypadPress(key)}
-                  className={`h-12 sm:h-16 rounded-2xl text-base sm:text-xl font-bold font-mono transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 shadow-sm ${
-                    key === 'PE'
-                      ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 border border-amber-300'
-                      : key === 'BACK'
-                      ? 'bg-rose-100 text-rose-800 hover:bg-rose-200 border border-rose-300'
-                      : 'bg-slate-100 text-slate-800 hover:bg-slate-200 border border-slate-200'
-                  }`}
-                >
-                  {key === 'BACK' ? '⌫ Back' : key}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -431,7 +408,7 @@ export const PickupKioskView: React.FC<Props> = ({
                 Waiting for Order ID
               </h4>
               <p className="text-xs text-slate-500 max-w-xs mt-1">
-                Enter your order ID (e.g. PE482915) or pickup PIN using the keypad on the left to reveal your tray slot.
+                Enter your order ID (e.g. PE482915) or pickup PIN in the box on the left to find the order.
               </p>
             </div>
           )}
