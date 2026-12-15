@@ -289,6 +289,28 @@ export const OwnerDashboard: React.FC<Props> = ({
     const targetFileName = (extra ? extra.file_name : order.file_name) || 'document.pdf';
     const downloadPath = `/api/files/download/${encodeURIComponent(cleanFileId)}?filename=${encodeURIComponent(targetFileName)}`;
 
+    // Fast path: the server checks login + payment and gives a 60-second link; the file then comes
+    // straight from file storage instead of travelling through the server in the USA.
+    try {
+      const linkRes = await apiFetch(`/api/documents/${encodeURIComponent(cleanFileId)}/signed-url`, { method: 'GET' });
+      if (linkRes.ok) {
+        const link = await linkRes.json().catch(() => null);
+        if (typeof link?.signed_url === 'string' && link.signed_url.startsWith('https://')) {
+          const direct = await fetch(link.signed_url, { credentials: 'omit' });
+          if (direct.ok) {
+            const blob = await direct.blob();
+            if (blob.size > 0) return { blob, fileName: targetFileName };
+          }
+        }
+      } else if (linkRes.status === 403) {
+        const err = await linkRes.json().catch(() => null);
+        showNotice('error', err?.error || 'You do not have permission to open this file.');
+        return null;
+      }
+    } catch {
+      // fall back to downloading through the server
+    }
+
     try {
       const res = await apiFetch(downloadPath, { method: 'GET' });
       if (!res.ok) {
