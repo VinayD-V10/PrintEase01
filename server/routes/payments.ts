@@ -1344,7 +1344,13 @@ export async function runGatewayCrashRecoverySync(): Promise<{
 
   // Step 2: Pull recent verified payments from Razorpay to catch anything missed during crash/downtime
   const recentPayments = await fetchRecentRazorpayPayments(50);
+  const { isWalletTopupReference, settlePendingTopups } = await import('./wallet');
+  await settlePendingTopups().catch((err) => console.warn('[RECOVERY_WALLET_TOPUP_WARNING]', err));
   for (const payment of recentPayments) {
+    // Wallet top-ups are credited to the wallet, not recorded as print-order payments (no double counting)
+    if (payment.notes?.purpose === 'wallet_topup' || (payment.order_id && (await isWalletTopupReference(payment.order_id)))) {
+      continue;
+    }
     const existing = findExistingTransaction({
       gateway_payment_id: payment.payment_id,
       gateway_order_id: payment.order_id,
@@ -1977,6 +1983,20 @@ router.post('/webhook', async (req: any, res: Response) => {
     if (processedWebhookIds.has(dedupeKey)) {
       res.json({ received: true, duplicate_ignored: true });
       return;
+    }
+
+    // Wallet top-ups are not print orders: credit the wallet and stop here
+    const walletGatewayOrderId = String(paymentEntity?.order_id || orderEntity?.id || '').trim();
+    if (walletGatewayOrderId.startsWith('order_')) {
+      const { isWalletTopupReference, handleWalletTopupWebhook } = await import('./wallet');
+      if (await isWalletTopupReference(walletGatewayOrderId)) {
+        if (event === 'payment.captured' || event === 'order.paid') {
+          await handleWalletTopupWebhook(walletGatewayOrderId);
+        }
+        recordProcessedWebhookId(dedupeKey);
+        res.json({ received: true, wallet_topup: true });
+        return;
+      }
     }
 
     if (
