@@ -1,4 +1,5 @@
 import React from 'react';
+import { BrandLogo } from './BrandLogo';
 import {
   Printer,
   ArrowLeft,
@@ -43,9 +44,7 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({
             onClick={onBack}
             className="flex items-center gap-2.5 text-left cursor-pointer group"
           >
-            <div className="w-9 h-9 rounded-xl bg-[#FFF5E1] text-[#422C09] flex items-center justify-center shadow-sm">
-              <Printer className="w-5 h-5 text-[#5A3C0B]" />
-            </div>
+            <BrandLogo className="w-9 h-9 rounded-xl shadow-sm ring-1 ring-[#C48B28]/50 shrink-0" />
             <div>
               <span className="text-base font-black tracking-tight text-[#FFF5E1] block leading-none">
                 Print<span className="text-[#EBC176]">Ease</span>
