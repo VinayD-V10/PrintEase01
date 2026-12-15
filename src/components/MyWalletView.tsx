@@ -16,6 +16,28 @@ import {
   X,
 } from 'lucide-react';
 import { Wallet, WalletTransaction, ShopStatusInfo } from '../types/printease';
+import { apiFetch } from '../config/api';
+import { SHOP_INFO } from '../config/shop';
+
+const TOPUP_MIN = 10;
+const TOPUP_MAX = 5000;
+
+function loadRazorpayCheckout(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const existing = document.querySelector<HTMLScriptElement>('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 interface Props {
   wallet: Wallet | null;
@@ -60,19 +82,97 @@ export const MyWalletView: React.FC<Props> = ({
 
   const effectiveAmount = customAmount ? parseInt(customAmount, 10) || 0 : selectedTopupAmount;
 
-  // Wallet top-up notice (online wallet top-up gateway is not enabled; customers pay directly at checkout)
+  // Ask the server whether Razorpay received the money, and add it to the wallet once
+  const confirmTopup = async (payload: Record<string, string>, amount: number): Promise<boolean> => {
+    const res = await apiFetch('/api/wallet/topup/confirm', { method: 'POST', body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.status === 'credited') {
+      setShowTopupModal(false);
+      setTopupSuccessMessage(`₹${amount} added to your wallet.`);
+      setTimeout(() => setTopupSuccessMessage(null), 6000);
+      onRefreshWallet();
+      return true;
+    }
+    if (!res.ok) throw new Error(data?.error || 'Could not confirm the top-up.');
+    return false;
+  };
+
+  // Real wallet top-up through Razorpay Checkout
   const handleExecuteTopup = async () => {
-    if (!effectiveAmount || effectiveAmount <= 0) {
-      setTopupError('Please specify a valid top-up amount.');
+    if (!Number.isInteger(effectiveAmount) || effectiveAmount < TOPUP_MIN || effectiveAmount > TOPUP_MAX) {
+      setTopupError(`Enter an amount between ₹${TOPUP_MIN} and ₹${TOPUP_MAX}.`);
       return;
     }
-
+    const amount = effectiveAmount;
     setIsProcessing(true);
     setTopupError(null);
-    setTopupError(
-      'Online wallet top-ups are currently unavailable. You can pay directly for print orders via UPI, Cards, or Net Banking at checkout.'
-    );
-    setIsProcessing(false);
+    try {
+      const createRes = await apiFetch('/api/wallet/topup/create', {
+        method: 'POST',
+        body: JSON.stringify({ amount }),
+      });
+      const created = await createRes.json().catch(() => null);
+      if (!createRes.ok || !created?.order_id || !created?.key_id) {
+        throw new Error(created?.error || 'Could not start the top-up. Please try again.');
+      }
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) {
+        throw new Error('Could not open the payment window. Check your internet and try again.');
+      }
+      const gatewayOrderId = String(created.order_id);
+      const rzp = new window.Razorpay({
+        key: created.key_id,
+        amount: created.amount,
+        currency: created.currency || 'INR',
+        name: SHOP_INFO.name,
+        description: `Add ₹${amount} to PrintEase wallet`,
+        order_id: gatewayOrderId,
+        notes: { purpose: 'wallet_topup' },
+        prefill: { method: topupPaymentMethod === 'CARD' ? 'card' : topupPaymentMethod === 'NETBANKING' ? 'netbanking' : 'upi' },
+        theme: { color: '#422C09' },
+        handler: async (response: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) => {
+          setIsProcessing(true);
+          try {
+            const ok = await confirmTopup(
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+              amount
+            );
+            if (!ok) {
+              setTopupError('Payment received by the bank. It will show in your wallet within a few minutes.');
+              onRefreshWallet();
+            }
+          } catch (e: any) {
+            setTopupError(e?.message || 'If money was taken, it will be added to your wallet automatically.');
+          } finally {
+            setIsProcessing(false);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            // Closed the window: check once in case the payment went through anyway
+            try {
+              const ok = await confirmTopup({ razorpay_order_id: gatewayOrderId }, amount);
+              if (!ok) setTopupError('Payment not completed. No money was added.');
+            } catch {
+              setTopupError('Payment not completed. If money was taken, it will be added automatically.');
+            } finally {
+              setIsProcessing(false);
+            }
+          },
+        },
+      });
+      rzp.on('payment.failed', (resp: any) => {
+        setTopupError(resp?.error?.description || 'Payment failed. No money was added. Please try again.');
+      });
+      rzp.open();
+    } catch (e: any) {
+      setTopupError(e?.message || 'Could not start the top-up. Please try again.');
+      setIsProcessing(false);
+    }
   };
 
   return (
