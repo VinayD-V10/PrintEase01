@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { ArrowLeft, Calculator, Printer } from 'lucide-react';
 import type { PricingSettings, PrintOptions } from '../types/printease';
 import { apiFetch } from '../config/api';
@@ -68,9 +69,7 @@ export const PriceCalculatorView: React.FC<Props> = ({ onBack }) => {
       <header className="sticky top-0 z-30 bg-[#422C09] text-[#FFF5E1] border-b border-[#C48B28]/30 shadow-md">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#FFF5E1] flex items-center justify-center">
-              <Printer className="w-5 h-5 text-[#5A3C0B]" />
-            </div>
+            <BrandLogo className="w-9 h-9 rounded-xl ring-1 ring-[#C48B28]/50 shrink-0" />
             <span className="text-base font-black">
               Print<span className="text-[#EBC176]">Ease</span> Price Calculator
             </span>
