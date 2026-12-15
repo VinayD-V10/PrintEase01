@@ -91,6 +91,9 @@ async function bootstrapServer() {
     // Hourly clean-up even when nobody opens the site: unpaid orders, unpaid files, files older than 7 days
     setInterval(() => {
       purgeExpiredOrders(true).catch((err) => console.warn('[SCHEDULED_PURGE_WARNING]', err?.message || err));
+      import('./server/routes/wallet')
+        .then((m) => m.settlePendingTopups())
+        .catch((err) => console.warn('[SCHEDULED_WALLET_TOPUP_WARNING]', err?.message || err));
     }, 60 * 60 * 1000).unref();
 
     // Automatic crash-recovery sync: reconcile any pending/missed gateway payments after server restart
