@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { useT } from '../i18n';
 import {
   Printer,
@@ -160,9 +161,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center justify-between h-16 sm:h-20 gap-2">
             {/* Shopkeeper Brand */}
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-              <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-tr from-[#C48B28] to-[#EBC176] flex items-center justify-center text-[#FFF5E1] shadow-md shadow-[#C48B28]/30 shrink-0">
-                <Store className="w-4 h-4 sm:w-6 sm:h-6" />
-              </div>
+              <BrandLogo className="w-8 h-8 sm:w-11 sm:h-11 shrink-0 rounded-xl shadow-md ring-1 ring-[#C48B28]/50" />
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <span className="text-base sm:text-xl font-black tracking-tight text-[#FFF5E1]">
                   Print<span className="text-[#C48B28]">Ease</span>
@@ -577,9 +576,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => onSelectCustomerPage('upload')}
               className="flex items-center gap-2 sm:gap-2.5 text-left focus:outline-hidden group cursor-pointer"
             >
-              <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-tr from-[#C48B28] to-[#EBC176] flex items-center justify-center text-[#422C09] shadow-md group-hover:scale-105 transition-transform duration-300 shrink-0">
-                <Printer className="w-4 h-4 sm:w-6 sm:h-6 text-[#422C09]" />
-              </div>
+              <BrandLogo className="w-8 h-8 sm:w-11 sm:h-11 shrink-0 rounded-xl shadow-md ring-1 ring-[#C48B28]/50 group-hover:scale-105 transition-transform duration-300" />
               <div>
                 <span className="text-base sm:text-2xl font-black tracking-tight text-[#FFF5E1] flex items-center gap-0.5">
                   Print<span className="text-[#C48B28] underline decoration-[#C48B28]/40">Ease</span>

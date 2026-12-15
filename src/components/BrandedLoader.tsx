@@ -1,4 +1,5 @@
 import React from 'react';
+import { BrandLogo } from './BrandLogo';
 import { Printer } from 'lucide-react';
 import { SHOP_INFO } from '../config/shop';
 
@@ -19,9 +20,7 @@ export const BrandedLoader: React.FC<BrandedLoaderProps> = ({
       role="status"
       aria-live="polite"
     >
-      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#422C09] to-[#5A3C0B] flex items-center justify-center shadow-lg shadow-[#422C09]/25 mb-5">
-        <Printer className="w-7 h-7 text-[#C48B28]" />
-      </div>
+      <BrandLogo className="w-14 h-14 rounded-2xl shadow-lg shadow-[#422C09]/25 mb-5" />
       <h2 className="text-xl font-extrabold text-[#422C09] tracking-tight mb-1.5">
         {SHOP_INFO.name.slice(0, 5)}
         <span className="text-[#C48B28]">{SHOP_INFO.name.slice(5)}</span>

@@ -301,6 +301,8 @@ export const PaymentModal: React.FC<Props> = ({
       if (existing) {
         existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
         existing.addEventListener('error', () => resolve(false), { once: true });
+      // The page loads this script in the background; never wait forever if it already failed
+      setTimeout(() => resolve(Boolean(window.Razorpay)), 10000);
         return;
       }
       const script = document.createElement('script');

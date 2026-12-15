@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { BrandLogo } from './components/BrandLogo';
 import {
   Navbar,
   PortalMode,
@@ -1133,9 +1134,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6 pb-8 border-b border-[#734E11]/40 text-xs text-center md:text-left">
             <div className="flex flex-col sm:flex-row items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#FFF5E1] text-[#5A3C0B] flex items-center justify-center font-bold shadow-md shrink-0">
-                <Printer className="w-5 h-5 text-[#5A3C0B]" />
-              </div>
+              <BrandLogo className="w-9 h-9 rounded-xl shadow-md shrink-0 ring-1 ring-[#C48B28]/50" />
               <div>
                 <span className="text-base font-black text-[#FFF5E1]">
                   Print<span className="text-[#FFF5E1]/90 underline decoration-[#FFF5E1]/40">Ease</span>
