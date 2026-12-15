@@ -18,6 +18,7 @@ import {
 import { Wallet, WalletTransaction, ShopStatusInfo } from '../types/printease';
 import { apiFetch } from '../config/api';
 import { SHOP_INFO } from '../config/shop';
+import { razorpayCheckoutConfig, savedCustomerPrefill } from '../utils/razorpayDisplay';
 
 const TOPUP_MIN = 10;
 const TOPUP_MAX = 5000;
@@ -128,8 +129,12 @@ export const MyWalletView: React.FC<Props> = ({
         description: `Add ₹${amount} to PrintEase wallet`,
         order_id: gatewayOrderId,
         notes: { purpose: 'wallet_topup' },
-        prefill: { method: topupPaymentMethod === 'CARD' ? 'card' : topupPaymentMethod === 'NETBANKING' ? 'netbanking' : 'upi' },
+        prefill: {
+          ...savedCustomerPrefill(),
+          method: topupPaymentMethod === 'CARD' ? 'card' : topupPaymentMethod === 'NETBANKING' ? 'netbanking' : 'upi',
+        },
         theme: { color: '#422C09' },
+        ...(topupPaymentMethod === 'UPI' && razorpayCheckoutConfig() ? { config: razorpayCheckoutConfig() } : {}),
         handler: async (response: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) => {
           setIsProcessing(true);
           try {
