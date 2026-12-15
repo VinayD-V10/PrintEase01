@@ -14,6 +14,7 @@ import {
   FileText,
   Printer,
 } from 'lucide-react';
+import { razorpayCheckoutConfig } from '../utils/razorpayDisplay';
 import { Order, PaymentTransaction, ShopStatusInfo, Wallet, OwnerPaymentSettingsData, User } from '../types/printease';
 import { playOrderAlertSound } from '../utils/audio';
 import { StatusBlinkDot } from './StatusBlinkDot';
@@ -380,6 +381,7 @@ export const PaymentModal: React.FC<Props> = ({
           contact: order.customer_phone || currentUser?.phone || '',
         },
         theme: { color: '#422C09' },
+        ...(razorpayCheckoutConfig() ? { config: razorpayCheckoutConfig() } : {}),
         handler: async (response: {
           razorpay_payment_id: string;
           razorpay_order_id: string;
