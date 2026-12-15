@@ -117,6 +117,8 @@ export async function validateAndInspectFile(
 /**
  * Uploads file to private Supabase Storage bucket
  */
+let bucketCheckedOnce = false;
+
 export async function uploadToPrivateStorage(
   validated: ValidatedFile,
   userId?: string
@@ -128,8 +130,10 @@ export async function uploadToPrivateStorage(
     try {
       const supabase = getSupabaseAdmin();
 
-      // Best-effort bucket check; never let listBuckets/createBucket permission errors block upload to an existing bucket
-      try {
+      // Best-effort bucket check, once per server start (it was an extra slow round trip on every upload);
+      // never let listBuckets/createBucket permission errors block upload to an existing bucket
+      if (!bucketCheckedOnce) try {
+        bucketCheckedOnce = true;
         const { data: buckets } = await supabase.storage.listBuckets();
         if (Array.isArray(buckets) && !buckets.some((b) => b.name === bucketName)) {
           await supabase.storage.createBucket(bucketName, {
