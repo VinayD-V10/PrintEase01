@@ -5,7 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin, getSupabaseAnon } from '../supabase';
 import { config, isConfiguredOwnerEmail, isSupabaseConfigured } from '../config';
-import { AuthenticatedRequest, requireAuth, extractToken, inMemoryTokens, authenticateToken } from '../middleware/auth';
+import { AuthenticatedRequest, requireAuth, extractToken, inMemoryTokens, authenticateToken, forgetVerifiedToken } from '../middleware/auth';
 import { User, UserRole } from '../../src/types/printease';
 
 const router = Router();
@@ -1014,6 +1014,7 @@ router.post('/logout', async (req: Request, res: Response) => {
   const token = extractToken(req);
   if (token) {
     inMemoryTokens.delete(token);
+    forgetVerifiedToken(token);
     // End this device's Supabase session so its saved refresh token stops working
     if (isSupabaseConfigured() && config.supabase.serviceRoleKey) {
       try {
