@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { BrandLogo } from './BrandLogo';
 import {
   Printer,
   Download,
@@ -59,9 +60,7 @@ export const ReceiptModal: React.FC<Props> = ({ order, onClose }) => {
         >
           {/* Header */}
           <div className="text-center border-b-2 border-dashed border-slate-300 pb-5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#C48B28] to-[#EBC176] text-[#FFF5E1] flex items-center justify-center mx-auto mb-2 shadow-md shadow-[#C48B28]/20">
-              <Printer className="w-6 h-6" />
-            </div>
+            <BrandLogo className="block w-12 h-12 mx-auto mb-2 rounded-2xl shadow-md shadow-[#C48B28]/20" />
             <h2 className="text-2xl font-black tracking-tight text-slate-950">
               Print<span className="text-[#C48B28]">Ease</span>
             </h2>
