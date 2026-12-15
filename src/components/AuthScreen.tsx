@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { BrandLogo } from './BrandLogo';
 import {
   Printer,
   Mail,
@@ -841,9 +842,7 @@ export const AuthScreen: React.FC<Props> = ({
       <div className="w-full max-w-md mx-auto">
         {/* Brand Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#422C09] text-[#FFF5E1] shadow-lg shadow-[#422C09]/20 mb-3 border border-[#C48B28]/30">
-            <Printer className="w-7 h-7 text-[#C48B28]" />
-          </div>
+          <BrandLogo className="inline-block w-14 h-14 rounded-2xl shadow-lg shadow-[#422C09]/20 mb-3" />
           <h1 className="text-2xl sm:text-3xl font-black text-[#422C09] tracking-tight">
             Print<span className="text-[#C48B28]">Ease</span>
           </h1>
