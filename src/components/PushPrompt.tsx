@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff, X, Smartphone } from 'lucide-react';
-import { enablePush, getPushState, PushState } from '../utils/push';
+import { enablePush, getPushState, isPushTurnedOffByUser, PushState } from '../utils/push';
 
 const DISMISS_KEY = 'printease_push_prompt_dismissed_at';
 const DISMISS_DAYS = 7;
@@ -18,6 +18,7 @@ export function PushPrompt({ isOwner }: Props) {
   const [hidden, setHidden] = useState(() => {
     try {
       const at = Number(localStorage.getItem(DISMISS_KEY) || 0);
+      if (isPushTurnedOffByUser()) return true; // switched off on purpose in settings: don't nag
       return at > 0 && Date.now() - at < DISMISS_DAYS * 86400000;
     } catch {
       return false;

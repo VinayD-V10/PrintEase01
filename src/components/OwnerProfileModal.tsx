@@ -8,6 +8,7 @@ import {
   AlertCircle,
   MapPin,
 } from 'lucide-react';
+import { NotificationToggle } from './NotificationToggle';
 import { User } from '../types/printease';
 import { SHOP_INFO } from '../config/shop';
 
@@ -150,6 +151,11 @@ export const OwnerProfileModal: React.FC<OwnerProfileModalProps> = ({
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Phone notifications on/off */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4">
+            <NotificationToggle isOwner />
           </div>
 
           {/* Logout */}

@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   Receipt,
 } from 'lucide-react';
+import { NotificationToggle } from './NotificationToggle';
 import { User, NotificationItem, ShopStatusInfo } from '../types/printease';
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { SHOP_INFO } from '../config/shop';
@@ -801,6 +802,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                             {currentUser.role === 'customer' ? 'Customer' : 'Shop Owner'}
                           </span>
                         </div>
+                      </div>
+
+                      {/* Phone notifications on/off */}
+                      <div className="py-3 border-b border-slate-100">
+                        <NotificationToggle isOwner={currentUser.role === 'admin' || currentUser.role === 'staff'} />
                       </div>
 
                       {/* Dropdown Footer Actions */}
