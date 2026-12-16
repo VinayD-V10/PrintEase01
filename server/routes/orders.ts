@@ -114,6 +114,7 @@ export async function purgeExpiredOrders(force = false): Promise<number> {
 
   await cancelStaleUnpaidOrders(now);
   await purgeUnpaidAndExpiredFiles(now);
+  await purgeOrphanStorageFiles();
 
   return purgedCount;
 }
@@ -180,6 +181,47 @@ export async function purgeUnpaidAndExpiredFiles(now = Date.now()): Promise<numb
     console.warn('[FILE_PURGE_WARNING]', err);
   }
   return removed;
+}
+
+/**
+ * Removes stray files from storage that no upload record points to any more
+ * (left behind by old versions, failed uploads or test runs). The database function
+ * storage_orphan_files() only returns files older than the unpaid window and never a file
+ * used by a paid order from the last 7 days.
+ */
+export async function purgeOrphanStorageFiles(): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase.rpc('storage_orphan_files', { min_age_hours: UNPAID_CANCEL_HOURS + 2 });
+    if (error || !Array.isArray(data) || data.length === 0) {
+      if (error) console.warn('[ORPHAN_PURGE_LOOKUP_WARNING]', error.message);
+      return 0;
+    }
+    const byBucket = new Map<string, string[]>();
+    for (const row of data as Array<{ bucket_id: string; name: string }>) {
+      if (!row?.bucket_id || !row?.name) continue;
+      if (!byBucket.has(row.bucket_id)) byBucket.set(row.bucket_id, []);
+      byBucket.get(row.bucket_id)!.push(row.name);
+    }
+    let removed = 0;
+    for (const [bucket, names] of byBucket) {
+      for (let i = 0; i < names.length; i += 100) {
+        const chunk = names.slice(i, i + 100);
+        const { error: rmErr } = await supabase.storage.from(bucket).remove(chunk);
+        if (rmErr) {
+          console.warn('[ORPHAN_PURGE_WARNING]', bucket, rmErr.message);
+          break;
+        }
+        removed += chunk.length;
+      }
+    }
+    if (removed) console.log(`[ORPHAN_PURGE] removed ${removed} stray file(s) from storage`);
+    return removed;
+  } catch (err) {
+    console.warn('[ORPHAN_PURGE_WARNING]', err);
+    return 0;
+  }
 }
 
 // Unpaid orders are cancelled automatically after this many hours (owner can change with UNPAID_CANCEL_HOURS)
