@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { logDbWrite } from '../dbWrite';
+import { sendPushForNotification } from './push';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -1210,7 +1211,7 @@ async function applyVerifiedGatewayPayment(params: {
       if (existingTx?.payment_status !== 'SUCCESS' && isSupabaseConfigured()) {
         try {
           const supabase = getSupabaseAdmin();
-          await supabase.from('notifications').insert({
+          const paidNotif = {
             id: `notif_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
             recipient_role: 'owner',
             order_id: resolvedOrderId,
@@ -1219,7 +1220,9 @@ async function applyVerifiedGatewayPayment(params: {
             type: 'order_new',
             read: false,
             created_at: now,
-          });
+          };
+          await supabase.from('notifications').insert(paidNotif);
+          sendPushForNotification(paidNotif);
         } catch {}
       }
     } else if (savedTx.payment_status === 'REFUNDED') {

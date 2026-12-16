@@ -23,6 +23,8 @@ import { ShopStatusControlModal } from './components/ShopStatusControlModal';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { AuthScreen, AuthMode } from './components/AuthScreen';
 import { markAppLoggedIn } from './utils/appInstallSession';
+import { syncPushAfterLogin, disablePushForThisDevice } from './utils/push';
+import { PushPrompt } from './components/PushPrompt';
 import { BrandedLoader } from './components/BrandedLoader';
 import {
   LEGAL_PAGE_PATHS,
@@ -746,6 +748,11 @@ export default function App() {
     return () => clearInterval(timer);
   }, [portal, currentUser?.id, currentUser?.email]);
 
+  // Phone notifications: link this device to whoever is logged in (only if already allowed; no popup)
+  useEffect(() => {
+    if (currentUser?.id) syncPushAfterLogin();
+  }, [currentUser?.id]);
+
   // Auth handlers
   const handleAuthSuccess = (user: User, token: string, targetPortal?: PortalMode) => {
     localStorage.setItem('printease_token', token);
@@ -774,6 +781,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    await disablePushForThisDevice();
     const token = localStorage.getItem('printease_token');
     if (token) {
       try {
@@ -962,6 +970,8 @@ export default function App() {
             : 'pb-10 md:pb-12'
         }`}
       >
+        <PushPrompt isOwner={currentUser.role === 'admin' || currentUser.role === 'staff'} />
+
         {/* ============================================================== */}
         {/* 1. CUSTOMER PORTAL (Student Flow - Zero Admin Clutter)          */}
         {/* ============================================================== */}

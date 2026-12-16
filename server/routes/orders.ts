@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getSupabaseAdmin } from '../supabase';
 import { isSupabaseConfigured } from '../config';
 import { checkDbWrite, logDbWrite, isStrictPersistence, PersistenceError } from '../dbWrite';
+import { sendPushForNotification } from './push';
 import { optionalAuth, requireAuth, requireOwner, AuthenticatedRequest } from '../middleware/auth';
 import { orderLookupRateLimiter, queueRateLimiter, feedbackRateLimiter, canUserAccessOrder } from '../middleware/orderAccess';
 import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '../pricing';
@@ -1329,7 +1330,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
           checkDbWrite('orders', 'status-update', error, 'Could not save the new order status. Please try again.');
           if (!error && updated) {
             if (order_status === 'READY_FOR_PICKUP') {
-              const { error: notifErr } = await supabase.from('notifications').insert({
+              const readyNotif = {
                 id: `notif_${Date.now()}`,
                 recipient_role: 'customer',
                 recipient_email: updated.customer_email,
@@ -1339,8 +1340,10 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
                 type: 'order_ready',
                 read: false,
                 created_at: now,
-              });
+              };
+              const { error: notifErr } = await supabase.from('notifications').insert(readyNotif);
               logDbWrite('notifications', 'insert', notifErr);
+              sendPushForNotification(readyNotif);
             }
 
             // Printed for the first time: take the paper off the stock count
