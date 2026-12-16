@@ -300,3 +300,41 @@ alter table public.push_subscriptions enable row level security;
 alter table public.app_secrets enable row level security;
 revoke all on public.push_subscriptions from anon, authenticated;
 revoke all on public.app_secrets from anon, authenticated;
+
+-- ------------------------------------------------------------------
+-- Stray storage files (no upload record) that the server's hourly clean-up may delete.
+-- Never returns a file used by a PAID order from the last 7 days.
+-- ------------------------------------------------------------------
+create or replace function public.storage_orphan_files(min_age_hours int default 26)
+returns table(bucket_id text, name text)
+language sql stable security definer set search_path = '' as $$
+  select o.bucket_id::text, o.name::text
+  from storage.objects o
+  where o.created_at < now() - make_interval(hours => greatest(min_age_hours, 1))
+    and o.name not like '%.emptyFolderPlaceholder'
+    and not exists (
+      select 1 from public.uploaded_files u
+      where u.storage_path = o.name and coalesce(u.is_deleted, false) = false
+    )
+    and (
+      o.created_at < now() - interval '7 days'
+      or not exists (
+        select 1 from public.orders ord
+        where upper(coalesce(ord.payment_status, '')) in ('PAID', 'SUCCESS')
+          and ord.created_at > now() - interval '7 days'
+          and (
+            (ord.file_id is not null and position(ord.file_id::text in o.name) > 0)
+            or exists (
+              select 1 from jsonb_array_elements(
+                case when jsonb_typeof(ord.options -> 'extra_files') = 'array' then ord.options -> 'extra_files' else '[]'::jsonb end
+              ) ef
+              where ef ->> 'file_id' is not null and position(ef ->> 'file_id' in o.name) > 0
+            )
+          )
+      )
+    )
+  order by o.created_at
+  limit 500;
+$$;
+revoke all on function public.storage_orphan_files(int) from public, anon, authenticated;
+grant execute on function public.storage_orphan_files(int) to service_role;
