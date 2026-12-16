@@ -338,3 +338,10 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.storage_orphan_files(int) from public, anon, authenticated;
 grant execute on function public.storage_orphan_files(int) to service_role;
+
+-- Speed: indexes for looking up a customer's payments and files
+create index if not exists idx_payments_user_id on public.payments (user_id);
+create index if not exists idx_uploaded_files_user_id on public.uploaded_files (user_id);
+
+-- Backups: the server creates a PRIVATE storage bucket named "backups" by itself and keeps
+-- the newest 8 weekly JSON backups there (owner downloads them from Owner Profile).
