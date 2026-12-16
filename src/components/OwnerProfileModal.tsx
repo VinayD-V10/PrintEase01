@@ -9,6 +9,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { NotificationToggle } from './NotificationToggle';
+import { BackupCard } from './BackupCard';
 import { User } from '../types/printease';
 import { SHOP_INFO } from '../config/shop';
 
@@ -156,6 +157,11 @@ export const OwnerProfileModal: React.FC<OwnerProfileModalProps> = ({
           {/* Phone notifications on/off */}
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4">
             <NotificationToggle isOwner />
+          </div>
+
+          {/* Data backup */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4">
+            <BackupCard />
           </div>
 
           {/* Logout */}
