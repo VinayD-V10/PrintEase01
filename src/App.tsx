@@ -22,6 +22,7 @@ import { ShopkeeperAccessModal } from './components/ShopkeeperAccessModal';
 import { ShopStatusControlModal } from './components/ShopStatusControlModal';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { AuthScreen, AuthMode } from './components/AuthScreen';
+import { markAppLoggedIn } from './utils/appInstallSession';
 import { BrandedLoader } from './components/BrandedLoader';
 import {
   LEGAL_PAGE_PATHS,
@@ -748,6 +749,7 @@ export default function App() {
   // Auth handlers
   const handleAuthSuccess = (user: User, token: string, targetPortal?: PortalMode) => {
     localStorage.setItem('printease_token', token);
+    markAppLoggedIn();
     saveClientCurrentUser(user);
     try {
       localStorage.setItem('printease_last_logged_in_user', JSON.stringify({
