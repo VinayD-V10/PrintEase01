@@ -271,3 +271,32 @@ CREATE TABLE IF NOT EXISTS public.paper_stock (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.paper_stock ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------------
+-- Phone notifications (Web Push). Server-only: locked from anon/authenticated.
+-- ------------------------------------------------------------------
+create table if not exists public.push_subscriptions (
+  endpoint text primary key,
+  p256dh text not null,
+  auth text not null,
+  user_id text not null,
+  email text not null default '',
+  role text not null default 'customer',
+  user_agent text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_email_idx on public.push_subscriptions (email);
+create index if not exists push_subscriptions_role_idx on public.push_subscriptions (role);
+
+-- Holds the server's push signing key pair (created automatically on first use)
+create table if not exists public.app_secrets (
+  name text primary key,
+  value jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+alter table public.app_secrets enable row level security;
+revoke all on public.push_subscriptions from anon, authenticated;
+revoke all on public.app_secrets from anon, authenticated;
