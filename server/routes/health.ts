@@ -50,14 +50,11 @@ router.get('/', async (_req: Request, res: Response) => {
     service: 'PrintEase API',
     version: '2.1.0',
     timestamp: new Date().toISOString(),
-    environment: config.nodeEnv,
     supabaseConfigured: isSupabaseConfigured(),
-    razorpayConfigured: isRazorpayConfigured(),
     database_ok: database.ok,
-    database_project: getSupabaseProjectRef(),
-    database_error: database.error,
-    database_missing_tables: database.missing,
+    // Details stay in the server logs only, so the public page reveals nothing useful to an attacker
   });
+  if (!database.ok) console.warn('[HEALTH_DATABASE_PROBLEM]', database.error, database.missing.join(', '));
 });
 
 export default router;
