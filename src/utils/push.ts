@@ -5,6 +5,24 @@ import { isInstalledApp } from './appInstallSession';
 
 export type PushState = 'unsupported' | 'needs-install' | 'denied' | 'off' | 'on';
 
+// Remembers that the person switched notifications OFF on this device, so login doesn't switch them back on.
+const USER_OFF_KEY = 'printease_push_user_off';
+
+export function isPushTurnedOffByUser(): boolean {
+  try {
+    return localStorage.getItem(USER_OFF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setTurnedOffByUser(off: boolean) {
+  try {
+    if (off) localStorage.setItem(USER_OFF_KEY, '1');
+    else localStorage.removeItem(USER_OFF_KEY);
+  } catch {}
+}
+
 export function isIOSDevice(): boolean {
   const ua = navigator.userAgent || '';
   return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && (navigator as any).maxTouchPoints > 1);
@@ -60,6 +78,7 @@ export async function enablePush(): Promise<PushState> {
   if (permission === 'default') permission = await Notification.requestPermission();
   if (permission === 'denied') return 'denied';
   if (permission !== 'granted') return 'off';
+  setTurnedOffByUser(false);
 
   const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   await navigator.serviceWorker.ready;
@@ -93,7 +112,7 @@ export async function enablePush(): Promise<PushState> {
 /** After login: if notifications were already allowed on this device, link them to this user (no popup). */
 export async function syncPushAfterLogin(): Promise<void> {
   try {
-    if (pushSupported() && Notification.permission === 'granted' && getStoredToken()) await enablePush();
+    if (pushSupported() && Notification.permission === 'granted' && getStoredToken() && !isPushTurnedOffByUser()) await enablePush();
   } catch (e) {
     console.warn('[PUSH_SYNC]', e);
   }
@@ -115,4 +134,11 @@ export async function disablePushForThisDevice(): Promise<void> {
   } catch (e) {
     console.warn('[PUSH_LOGOUT]', e);
   }
+}
+
+/** The person switched notifications OFF in settings. */
+export async function turnOffPush(): Promise<PushState> {
+  setTurnedOffByUser(true);
+  await disablePushForThisDevice();
+  return getPushState();
 }
