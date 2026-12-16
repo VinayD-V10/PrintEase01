@@ -1373,7 +1373,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
           if (!error && updated) {
             if (order_status === 'READY_FOR_PICKUP') {
               const readyNotif = {
-                id: `notif_${Date.now()}`,
+                id: `notif_ready_${updated.order_id}`, // one "ready" alert per order, never repeated
                 recipient_role: 'customer',
                 recipient_email: updated.customer_email,
                 order_id: updated.order_id,
@@ -1383,9 +1383,12 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
                 read: false,
                 created_at: now,
               };
-              const { error: notifErr } = await supabase.from('notifications').insert(readyNotif);
+              const { data: insertedReady, error: notifErr } = await supabase
+                .from('notifications')
+                .upsert(readyNotif, { onConflict: 'id', ignoreDuplicates: true })
+                .select('id');
               logDbWrite('notifications', 'insert', notifErr);
-              sendPushForNotification(readyNotif);
+              if (Array.isArray(insertedReady) && insertedReady.length > 0) sendPushForNotification(readyNotif);
             }
 
             // Printed for the first time: take the paper off the stock count

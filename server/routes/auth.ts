@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { logDbWrite } from '../dbWrite';
+import { isLeakedPassword } from '../leakedPassword';
 import crypto from 'crypto';
 import { rateLimit } from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
@@ -242,6 +243,14 @@ router.post('/verify-otp', authRateLimiter, async (req: Request, res: Response) 
 
     if (cleanPurpose === 'forgot_password' && new_password !== undefined && String(new_password).length < 6) {
       res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+      return;
+    }
+
+    // Block passwords that are known from data breaches (checked before the OTP is used up)
+    if (new_password && String(new_password).length >= 6 && (await isLeakedPassword(String(new_password)))) {
+      res.status(400).json({
+        error: 'This password has appeared in a data leak on other websites, so it is easy for hackers to guess. Please choose a different password.',
+      });
       return;
     }
 

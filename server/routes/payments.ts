@@ -1211,8 +1211,9 @@ async function applyVerifiedGatewayPayment(params: {
       if (existingTx?.payment_status !== 'SUCCESS' && isSupabaseConfigured()) {
         try {
           const supabase = getSupabaseAdmin();
+          // One fixed id per order: a server restart that re-checks old payments can never notify twice
           const paidNotif = {
-            id: `notif_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+            id: `notif_paid_${resolvedOrderId}`,
             recipient_role: 'owner',
             order_id: resolvedOrderId,
             title: `Payment Received: #${resolvedOrderId}`,
@@ -1221,8 +1222,11 @@ async function applyVerifiedGatewayPayment(params: {
             read: false,
             created_at: now,
           };
-          await supabase.from('notifications').insert(paidNotif);
-          sendPushForNotification(paidNotif);
+          const { data: inserted } = await supabase
+            .from('notifications')
+            .upsert(paidNotif, { onConflict: 'id', ignoreDuplicates: true })
+            .select('id');
+          if (Array.isArray(inserted) && inserted.length > 0) sendPushForNotification(paidNotif);
         } catch {}
       }
     } else if (savedTx.payment_status === 'REFUNDED') {

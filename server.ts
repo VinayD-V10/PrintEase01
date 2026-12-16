@@ -94,7 +94,13 @@ async function bootstrapServer() {
       import('./server/routes/wallet')
         .then((m) => m.settlePendingTopups())
         .catch((err) => console.warn('[SCHEDULED_WALLET_TOPUP_WARNING]', err?.message || err));
+      import('./server/backup').then((m) => m.backupIfDue());
     }, 60 * 60 * 1000).unref();
+
+    // Weekly data backup: also checked shortly after every start, so the first one is made right away
+    setTimeout(() => {
+      import('./server/backup').then((m) => m.backupIfDue());
+    }, 60 * 1000).unref();
 
     // Automatic crash-recovery sync: reconcile any pending/missed gateway payments after server restart
     setTimeout(() => {
