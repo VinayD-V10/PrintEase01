@@ -22,6 +22,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import { NotificationToggle } from './NotificationToggle';
+import { MeniscusNav } from './MeniscusNav';
 import { User, NotificationItem, ShopStatusInfo } from '../types/printease';
 import { StatusBlinkDot } from './StatusBlinkDot';
 import { SHOP_INFO } from '../config/shop';
@@ -486,79 +487,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Shopkeeper Fixed Mobile App Bottom Navigation Bar */}
-        <nav
-          aria-label="Shopkeeper Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#422C09]/95 backdrop-blur-md border-t border-[#C48B28]/35 shadow-2xl px-1.5 pt-1.5 flex items-center justify-between pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] min-h-[calc(var(--mobile-nav-height,64px)+env(safe-area-inset-bottom,0px))]"
-        >
-          <button
-            onClick={() => onSelectShopkeeperTab('queue')}
-            className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-              shopkeeperTab === 'queue'
-                ? 'text-[#C48B28] font-black'
-                : 'text-[#FFF5E1]/70 hover:text-white'
-            }`}
-          >
-            <div className={`p-1 rounded-lg ${shopkeeperTab === 'queue' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-              <Printer className="w-4 h-4" />
-            </div>
-            <span className="truncate">Orders</span>
-          </button>
-
-          <button
-            onClick={() => onSelectShopkeeperTab('kiosk')}
-            className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-              shopkeeperTab === 'kiosk'
-                ? 'text-[#C48B28] font-black'
-                : 'text-[#FFF5E1]/70 hover:text-white'
-            }`}
-          >
-            <div className={`p-1 rounded-lg ${shopkeeperTab === 'kiosk' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-              <PackageCheck className="w-4 h-4" />
-            </div>
-            <span className="truncate">Pickup</span>
-          </button>
-
-          <button
-            onClick={() => onSelectShopkeeperTab('transactions')}
-            className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-              shopkeeperTab === 'transactions'
-                ? 'text-[#C48B28] font-black'
-                : 'text-[#FFF5E1]/70 hover:text-white'
-            }`}
-          >
-            <div className={`p-1 rounded-lg ${shopkeeperTab === 'transactions' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-              <Receipt className="w-4 h-4" />
-            </div>
-            <span className="truncate">Payments</span>
-          </button>
-
-          <button
-            onClick={() => onSelectShopkeeperTab('analytics')}
-            className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-              shopkeeperTab === 'analytics'
-                ? 'text-[#C48B28] font-black'
-                : 'text-[#FFF5E1]/70 hover:text-white'
-            }`}
-          >
-            <div className={`p-1 rounded-lg ${shopkeeperTab === 'analytics' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-              <TrendingUp className="w-4 h-4" />
-            </div>
-            <span className="truncate">Sales</span>
-          </button>
-
-          {onOpenOwnerProfile && (
-            <button
-              onClick={() => onOpenOwnerProfile()}
-              className="flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold text-[#FFF5E1]/70 hover:text-white cursor-pointer transition-all"
-            >
-              <div className="p-1 rounded-lg">
-                <UserIcon className="w-4 h-4" />
-              </div>
-              <span className="truncate">Profile</span>
-            </button>
-          )}
-        </nav>
+        {/* Shopkeeper Fixed Mobile App Bottom Navigation Bar (meniscus style) */}
+        <MeniscusNav
+          ariaLabel="Shopkeeper Navigation"
+          className="lg:hidden"
+          activeIndex={['queue', 'kiosk', 'transactions', 'analytics'].indexOf(shopkeeperTab)}
+          items={[
+            { key: 'queue', label: 'Orders', icon: <Printer />, onClick: () => onSelectShopkeeperTab('queue') },
+            { key: 'kiosk', label: 'Pickup', icon: <PackageCheck />, onClick: () => onSelectShopkeeperTab('kiosk') },
+            { key: 'transactions', label: 'Payments', icon: <Receipt />, onClick: () => onSelectShopkeeperTab('transactions') },
+            { key: 'analytics', label: 'Sales', icon: <TrendingUp />, onClick: () => onSelectShopkeeperTab('analytics') },
+            ...(onOpenOwnerProfile
+              ? [{ key: 'profile', label: 'Profile', icon: <UserIcon />, onClick: () => onOpenOwnerProfile() }]
+              : []),
+          ]}
+        />
       </header>
     );
   }
@@ -869,102 +812,44 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Customer Fixed Mobile App Bottom Navigation Bar */}
-      <nav
-        aria-label="Customer Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#422C09]/95 backdrop-blur-md border-t border-[#C48B28]/35 shadow-2xl px-1.5 pt-1.5 flex items-center justify-between pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] min-h-[calc(var(--mobile-nav-height,64px)+env(safe-area-inset-bottom,0px))]"
-      >
-        <button
-          onClick={() => onSelectCustomerPage('upload')}
-          className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-            customerPage === 'upload'
-              ? 'text-[#C48B28] font-black'
-              : 'text-[#FFF5E1]/70 hover:text-white'
-          }`}
-        >
-          <div className={`p-1 rounded-lg ${customerPage === 'upload' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-            <Upload className="w-4 h-4" />
-          </div>
-          <span>{t('nav.upload')}</span>
-        </button>
-
-        <button
-          onClick={() => onSelectCustomerPage('track')}
-          className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-            customerPage === 'track'
-              ? 'text-[#C48B28] font-black'
-              : 'text-[#FFF5E1]/70 hover:text-white'
-          }`}
-        >
-          <div className={`p-1 rounded-lg ${customerPage === 'track' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-            <Search className="w-4 h-4" />
-          </div>
-          <span>{t('nav.track')}</span>
-        </button>
-
-        <button
-          onClick={() => onSelectCustomerPage('wallet')}
-          className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all relative ${
-            customerPage === 'wallet'
-              ? 'text-[#C48B28] font-black'
-              : 'text-[#FFF5E1]/70 hover:text-white'
-          }`}
-        >
-          <div className={`p-1 rounded-lg relative ${customerPage === 'wallet' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-            <WalletIcon className="w-4 h-4" />
-            {walletBalance > 0 && (
-              <span className="absolute -top-1 -right-2 px-1 py-0.2 bg-[#C48B28] text-[#FFF5E1] font-mono text-[9px] font-black rounded-full">
-                ₹{walletBalance.toFixed(0)}
-              </span>
-            )}
-          </div>
-          <span>{t('nav.wallet')}</span>
-        </button>
-
-        <button
-          onClick={() => onSelectCustomerPage('orders')}
-          className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-            customerPage === 'orders'
-              ? 'text-[#C48B28] font-black'
-              : 'text-[#FFF5E1]/70 hover:text-white'
-          }`}
-        >
-          <div className={`p-1 rounded-lg ${customerPage === 'orders' ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-            <BookOpen className="w-4 h-4" />
-          </div>
-          <span>{t('nav.orders')}</span>
-        </button>
-
-        {currentUser ? (
-          <button
-            onClick={() => setShowUserDropdown((prev) => !prev)}
-            className={`flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold cursor-pointer transition-all ${
-              showUserDropdown
-                ? 'text-[#C48B28] font-black'
-                : 'text-[#FFF5E1]/70 hover:text-white'
-            }`}
-            title="Account"
-            aria-label="Account"
-          >
-            <div className={`p-1 rounded-lg ${showUserDropdown ? 'bg-[#C48B28]/25 text-[#C48B28]' : ''}`}>
-              <UserIcon className="w-4 h-4" />
-            </div>
-            <span>{t('nav.account')}</span>
-          </button>
-        ) : (
-          <button
-            onClick={onOpenAuth}
-            className="flex flex-col items-center justify-center min-w-0 flex-1 py-1 gap-0.5 rounded-xl text-[10px] font-bold text-[#EBC176] hover:text-white cursor-pointer transition-all active:scale-95"
-            title="Sign In"
-            aria-label="Sign In"
-          >
-            <div className="p-1 rounded-lg text-[#EBC176] bg-[#C48B28]/25 border border-[#C48B28]/35">
-              <UserIcon className="w-4 h-4 text-[#EBC176]" />
-            </div>
-            <span className="font-bold text-[#EBC176]">Login</span>
-          </button>
-        )}
-      </nav>
+      {/* Customer Fixed Mobile App Bottom Navigation Bar (meniscus style) */}
+      <MeniscusNav
+        ariaLabel="Customer Navigation"
+        className="md:hidden"
+        activeIndex={
+          showUserDropdown
+            ? 4
+            : customerPage === 'upload'
+              ? 0
+              : customerPage === 'track'
+                ? 1
+                : customerPage === 'wallet'
+                  ? 2
+                  : customerPage === 'orders' || customerPage === 'files'
+                    ? 3
+                    : -1
+        }
+        items={[
+          { key: 'upload', label: t('nav.upload'), icon: <Upload />, onClick: () => onSelectCustomerPage('upload') },
+          { key: 'track', label: t('nav.track'), icon: <Search />, onClick: () => onSelectCustomerPage('track') },
+          {
+            key: 'wallet',
+            label: t('nav.wallet'),
+            icon: <WalletIcon />,
+            onClick: () => onSelectCustomerPage('wallet'),
+            badge:
+              walletBalance > 0 ? (
+                <span className="absolute -top-1.5 -right-3 px-1 bg-[#C48B28] text-[#FFF5E1] font-mono text-[9px] font-black rounded-full ring-1 ring-[#422C09]">
+                  ₹{walletBalance.toFixed(0)}
+                </span>
+              ) : undefined,
+          },
+          { key: 'orders', label: t('nav.orders'), icon: <BookOpen />, onClick: () => onSelectCustomerPage('orders') },
+          currentUser
+            ? { key: 'account', label: t('nav.account'), ariaLabel: 'Account', icon: <UserIcon />, onClick: () => setShowUserDropdown((prev) => !prev) }
+            : { key: 'login', label: 'Login', ariaLabel: 'Sign In', icon: <UserIcon />, onClick: onOpenAuth },
+        ]}
+      />
     </header>
   );
 };
