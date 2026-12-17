@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Printer, IndianRupee, PackageCheck } from 'lucide-react';
 
 /** Total length of the intro. Tap anywhere to skip. */
 export const INTRO_MS = 10000;
@@ -76,13 +75,13 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
       className={`pe-intro fixed inset-0 z-[300] flex flex-col items-center justify-center overflow-hidden select-none cursor-pointer ${
         exiting ? 'pe-intro-exit' : ''
       } ${reduced ? 'pe-intro-reduced' : ''}`}
-      style={{ background: 'radial-gradient(120% 90% at 50% 40%, #4A3108 0%, #2A1A04 55%, #170E02 100%)' }}
+      style={{ background: 'radial-gradient(120% 90% at 50% 46%, #FFFBF2 0%, #FFF5E1 55%, #F6E6C6 100%)' }}
     >
       {/* soft gold glow behind the logo */}
       <div className="pe-intro-glow absolute w-[520px] h-[520px] rounded-full pointer-events-none" />
 
       {/* sparkles */}
-      <div className="absolute left-1/2 top-[42%] pointer-events-none" aria-hidden="true">
+      <div className="absolute left-1/2 top-1/2 pointer-events-none" aria-hidden="true">
         {SPARKS.map(([x, y, d, s], i) => (
           <span
             key={i}
@@ -100,9 +99,9 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
         ))}
       </div>
 
-      <div className="pe-intro-stage relative flex flex-col items-center">
+      <div className="relative flex flex-col items-center -mt-6">
         {/* Animated logo */}
-        <div className="pe-intro-badge relative w-[132px] h-[132px] sm:w-[156px] sm:h-[156px]">
+        <div className="pe-intro-badge relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px]">
           <svg viewBox="0 0 512 512" className="w-full h-full overflow-visible" aria-hidden="true">
             <defs>
               <linearGradient id="pe-intro-bg" x1="0" y1="0" x2="1" y2="1">
@@ -150,52 +149,30 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
           </svg>
         </div>
 
-        {/* Wordmark */}
-        <h1 className="mt-6 flex text-[40px] sm:text-[48px] font-extrabold tracking-tight leading-none" aria-label="PrintEase">
-          {WORD.split('').map((ch, i) => (
-            <span
-              key={i}
-              className={`pe-intro-letter inline-block ${i >= 5 ? 'text-[#D9A441]' : 'text-[#FFF5E1]'}`}
-              style={{ animationDelay: `${5.3 + i * 0.07}s` }}
-              aria-hidden="true"
-            >
-              {ch}
-            </span>
-          ))}
-        </h1>
-
-        {/* Tagline */}
-        <div className="mt-5 flex items-center gap-2 text-[12px] sm:text-[13px] font-bold text-[#FFF5E1]/85">
-          {[
-            { icon: <Printer className="w-3.5 h-3.5" />, label: 'Print', delay: 6.6 },
-            { icon: <IndianRupee className="w-3.5 h-3.5" />, label: 'Pay', delay: 7.0 },
-            { icon: <PackageCheck className="w-3.5 h-3.5" />, label: 'Pick up', delay: 7.4 },
-          ].map((c, i) => (
-            <span key={c.label} className="flex items-center gap-2">
-              {i > 0 && (
-                <span className="pe-intro-chip w-1 h-1 rounded-full bg-[#C48B28]" style={{ animationDelay: `${c.delay - 0.1}s` }} />
-              )}
-              <span
-                className="pe-intro-chip flex items-center gap-1.5 rounded-full border border-[#C48B28]/40 bg-[#C48B28]/10 px-3 py-1.5"
-                style={{ animationDelay: `${c.delay}s` }}
-              >
-                <span className="text-[#D9A441]">{c.icon}</span>
-                {c.label}
-              </span>
-            </span>
-          ))}
-        </div>
-
-        <p className="pe-intro-campus mt-4 text-[11px] font-semibold tracking-[0.2em] uppercase text-[#FFF5E1]/45">
-          GM University campus
-        </p>
       </div>
+
+      {/* Wordmark at the bottom */}
+      <h1
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+92px)] flex text-[30px] sm:text-[34px] font-extrabold tracking-tight leading-none"
+        aria-label="PrintEase"
+      >
+        {WORD.split('').map((ch, i) => (
+          <span
+            key={i}
+            className={`pe-intro-letter inline-block ${i >= 5 ? 'text-[#C48B28]' : 'text-[#422C09]'}`}
+            style={{ animationDelay: `${5.0 + i * 0.07}s` }}
+            aria-hidden="true"
+          >
+            {ch}
+          </span>
+        ))}
+      </h1>
 
       {/* progress line */}
-      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+56px)] w-40 h-[3px] rounded-full bg-[#FFF5E1]/10 overflow-hidden">
+      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+56px)] w-40 h-[3px] rounded-full bg-[#422C09]/10 overflow-hidden">
         <div className="pe-intro-progress h-full rounded-full bg-gradient-to-r from-[#A9741D] via-[#F3D58A] to-[#C48B28]" style={{ animationDuration: `${total - EXIT_MS}ms` }} />
       </div>
-      <p className="pe-intro-skip absolute bottom-[calc(env(safe-area-inset-bottom,0px)+24px)] text-[11px] font-semibold text-[#FFF5E1]/40">
+      <p className="pe-intro-skip absolute bottom-[calc(env(safe-area-inset-bottom,0px)+24px)] text-[11px] font-semibold text-[#5A3C0B]/45">
         Tap anywhere to continue
       </p>
     </div>
