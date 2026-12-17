@@ -344,4 +344,4 @@ create index if not exists idx_payments_user_id on public.payments (user_id);
 create index if not exists idx_uploaded_files_user_id on public.uploaded_files (user_id);
 
 -- Backups: the server creates a PRIVATE storage bucket named "backups" by itself and keeps
--- the newest 8 weekly JSON backups there (owner downloads them from Owner Profile).
+-- the newest 14 daily JSON backups there (owner downloads them from Owner Profile).

@@ -5,15 +5,15 @@
  * (no passwords, no secret keys). Files go to the private storage bucket "backups", which only
  * the server can read; the owner downloads them through a 60-second link.
  *
- * - backupIfDue(): runs hourly; makes a backup when the newest one is older than 7 days.
+ * - backupIfDue(): runs hourly; makes a backup when the newest one is older than 24 hours.
  * - The newest KEEP_BACKUPS files are kept, older ones are removed.
  */
 import { getSupabaseAdmin } from './supabase';
 import { isSupabaseConfigured } from './config';
 
 export const BACKUP_BUCKET = 'backups';
-const KEEP_BACKUPS = 8;
-const BACKUP_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+const KEEP_BACKUPS = 14; // two weeks of daily backups (~0.4 MB each)
+const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
 const PAGE = 1000;
 
 /** Every table that holds shop data. Left out on purpose: app_secrets (server keys) and
@@ -110,7 +110,7 @@ export async function listBackups(): Promise<BackupInfo[]> {
 }
 
 /** Makes one backup file now. Returns its details. */
-export async function createBackup(reason: 'weekly' | 'manual' = 'manual'): Promise<BackupInfo> {
+export async function createBackup(reason: 'daily' | 'manual' = 'manual'): Promise<BackupInfo> {
   if (!isSupabaseConfigured()) throw new Error('The database is not connected.');
   await ensureBucket();
 
@@ -157,7 +157,7 @@ export async function createBackup(reason: 'weekly' | 'manual' = 'manual'): Prom
   return { name, size: body.length, created_at: now.toISOString() };
 }
 
-/** Called hourly: makes the weekly backup when it is due. Never throws. */
+/** Called hourly: makes the daily backup when it is due. Never throws. */
 export async function backupIfDue(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   try {
@@ -165,7 +165,7 @@ export async function backupIfDue(): Promise<void> {
     const newest = all[0];
     const newestMs = newest ? new Date(newest.created_at).getTime() : 0;
     if (!newest || !Number.isFinite(newestMs) || Date.now() - newestMs >= BACKUP_EVERY_MS) {
-      await createBackup('weekly');
+      await createBackup('daily');
     }
   } catch (e: any) {
     console.warn('[BACKUP_WARNING]', e?.message || e);

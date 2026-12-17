@@ -108,10 +108,10 @@ export function BackupCard() {
             ? 'Checking…'
             : latest
               ? `Last backup: ${when(latest.created_at)} · ${Math.max(1, Math.round(latest.size / 1024))} KB · ${count} kept`
-              : 'No backup yet. One is made automatically every week.'}
+              : 'No backup yet. One is made automatically every day.'}
         </span>
         <span className="block text-[11px] leading-snug text-slate-400 mt-0.5">
-          Orders, payments, wallets, customers and settings. Automatic every week.
+          Orders, payments, wallets, customers and settings. Automatic every day, last 14 kept.
         </span>
         {message && <span className="block text-[11px] font-semibold text-emerald-700 mt-1">{message}</span>}
         {error && <span className="block text-[11px] font-semibold text-rose-600 mt-1">{error}</span>}
