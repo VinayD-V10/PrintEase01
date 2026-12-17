@@ -19,7 +19,9 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <!-- Fonts load in the background so the first screen shows at once -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap"></noscript>
     <link rel="stylesheet" href="/src/index.css" />
     <script async src="https://checkout.razorpay.com/v1/checkout.js"></script>
 
@@ -50,22 +52,18 @@
     <div id="root">
       <!-- Branded initial loading view (prevents blank white screen while assets download) -->
       <div class="printease-loader-content" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #FFF5E1; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; padding: 1.5rem; text-align: center;">
-        <div style="width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(135deg, #422C09, #5A3C0B); display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 25px -5px rgba(66, 44, 9, 0.25); margin-bottom: 1.25rem;">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#C48B28" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="6 9 6 2 18 2 18 9"></polyline>
-            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-            <rect x="6" y="14" width="12" height="8"></rect>
-          </svg>
-        </div>
-        <h2 style="margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 800; color: #422C09; letter-spacing: -0.02em;">
-          Print<span style="color: #C48B28;">Ease</span>
-        </h2>
-        <p style="margin: 0; font-size: 0.85rem; color: #5A3C0B; font-weight: 600;">
-          Loading Campus Xerox & Print Station...
-        </p>
-        <div style="margin-top: 1.5rem; width: 140px; height: 4px; background: rgba(196, 139, 40, 0.2); border-radius: 9999px; overflow: hidden;">
-          <div style="width: 45%; height: 100%; background: #C48B28; border-radius: 9999px; animation: printease-load 1.2s infinite ease-in-out;"></div>
-        </div>
+        <!-- First screen while the app loads: the PrintEase logo, same place and size as the intro -->
+        <svg width="84" height="84" viewBox="0 0 512 512" aria-label="PrintEase" role="img" style="margin-top: -24px; filter: drop-shadow(0 12px 22px rgba(66,44,9,0.25));">
+          <defs>
+            <linearGradient id="pe-boot-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A3C0B"/><stop offset="1" stop-color="#2A1A04"/></linearGradient>
+            <linearGradient id="pe-boot-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3D58A"/><stop offset="0.55" stop-color="#D9A441"/><stop offset="1" stop-color="#A9741D"/></linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="116" fill="url(#pe-boot-bg)"/>
+          <path d="M150 96H312L380 164V404Q380 420 364 420H150Q134 420 134 404V112Q134 96 150 96Z" fill="#FFF5E1"/>
+          <path d="M312 96V148Q312 164 328 164H380Z" fill="#E9D3A6"/>
+          <path d="M196 368V176H262A54 54 0 0 1 262 284H196" fill="none" stroke="url(#pe-boot-gold)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="322" cy="356" r="14" fill="#C48B28"/>
+        </svg>
 
         <!-- Helpful recovery button if static network is slow -->
         <div id="printease-load-hint" style="display: none; margin-top: 1.75rem; max-width: 320px; font-size: 0.8rem; color: #5A3C0B;">
@@ -79,13 +77,6 @@
           </button>
         </div>
 
-        <style>
-          @keyframes printease-load {
-            0% { transform: translateX(-100%); }
-            50% { transform: translateX(120%); }
-            100% { transform: translateX(250%); }
-          }
-        </style>
       </div>
     </div>
 
