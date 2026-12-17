@@ -25,6 +25,7 @@ import { AuthScreen, AuthMode } from './components/AuthScreen';
 import { markAppLoggedIn } from './utils/appInstallSession';
 import { syncPushAfterLogin, disablePushForThisDevice } from './utils/push';
 import { PushPrompt } from './components/PushPrompt';
+import { LogoIntro, introNotPlayedThisSession } from './components/LogoIntro';
 import { BrandedLoader } from './components/BrandedLoader';
 import {
   LEGAL_PAGE_PATHS,
@@ -373,6 +374,12 @@ export default function App() {
     if (!token) return null;
     const stored = getClientCurrentUser();
     return stored || null;
+  });
+
+  // Logo intro: after login, and whenever the app is opened while already logged in
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    if (!localStorage.getItem('printease_token') || !getClientCurrentUser()) return false;
+    return introNotPlayedThisSession();
   });
 
   // User Wallet & Transactions scoped per authenticated user (always starts at ₹0 until deposited)
@@ -758,6 +765,7 @@ export default function App() {
     localStorage.setItem('printease_token', token);
     markAppLoggedIn();
     saveClientCurrentUser(user);
+    setShowIntro(true);
     try {
       localStorage.setItem('printease_last_logged_in_user', JSON.stringify({
         name: user.name,
@@ -932,6 +940,8 @@ export default function App() {
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-[#FFF5E1] text-[#5A3C0B] flex flex-col antialiased selection:bg-[#5A3C0B] selection:text-[#FFF5E1]">
+      {showIntro && <LogoIntro onDone={() => setShowIntro(false)} />}
+
       {/* Dynamic Navbar: Strict separation between Customer & Shopkeeper */}
       <Navbar
         portal={portal}
