@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** Total length of the intro. Tap anywhere to skip. */
-export const INTRO_MS = 10000;
+export const INTRO_MS = 6000;
 const EXIT_MS = 450;
 
 const PLAYED_KEY = 'printease_intro_played';
@@ -90,7 +90,7 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
                 height: s,
                 '--sx': `${x}px`,
                 '--sy': `${y}px`,
-                animationDelay: `${d}s`,
+                animationDelay: `${d * 0.6}s`,
               } as React.CSSProperties
             }
           />
@@ -146,9 +146,24 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
             </g>
           </svg>
         </div>
-
       </div>
 
+      {/* Name at the bottom */}
+      <h1
+        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+56px)] flex text-[28px] sm:text-[32px] font-extrabold tracking-tight leading-none"
+        aria-label="PrintEase"
+      >
+        {'PrintEase'.split('').map((ch, i) => (
+          <span
+            key={i}
+            className={`pe-intro-letter inline-block ${i >= 5 ? 'text-[#C48B28]' : 'text-[#422C09]'}`}
+            style={{ animationDelay: `${3.2 + i * 0.06}s` }}
+            aria-hidden="true"
+          >
+            {ch}
+          </span>
+        ))}
+      </h1>
     </div>
   );
 }
