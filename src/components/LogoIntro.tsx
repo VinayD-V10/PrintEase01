@@ -36,8 +36,6 @@ const SPARKS = [
   [-40, -260, 0.4, 3], [250, 40, 0.45, 3], [120, -150, 0.5, 3], [-140, 150, 0.55, 3],
 ];
 
-const WORD = 'PrintEase';
-
 /** PrintEase animated logo intro, shown full-screen over the app. */
 export function LogoIntro({ onDone }: { onDone: () => void }) {
   const [exiting, setExiting] = useState(false);
@@ -70,7 +68,7 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
     <div
       role="button"
       tabIndex={0}
-      aria-label="PrintEase. Tap to continue"
+      aria-label="PrintEase"
       onClick={finish}
       className={`pe-intro fixed inset-0 z-[300] flex flex-col items-center justify-center overflow-hidden select-none cursor-pointer ${
         exiting ? 'pe-intro-exit' : ''
@@ -101,7 +99,7 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
 
       <div className="relative flex flex-col items-center -mt-6">
         {/* Animated logo */}
-        <div className="pe-intro-badge relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px]">
+        <div className="pe-intro-badge relative w-[84px] h-[84px]">
           <svg viewBox="0 0 512 512" className="w-full h-full overflow-visible" aria-hidden="true">
             <defs>
               <linearGradient id="pe-intro-bg" x1="0" y1="0" x2="1" y2="1">
@@ -151,30 +149,6 @@ export function LogoIntro({ onDone }: { onDone: () => void }) {
 
       </div>
 
-      {/* Wordmark at the bottom */}
-      <h1
-        className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+92px)] flex text-[30px] sm:text-[34px] font-extrabold tracking-tight leading-none"
-        aria-label="PrintEase"
-      >
-        {WORD.split('').map((ch, i) => (
-          <span
-            key={i}
-            className={`pe-intro-letter inline-block ${i >= 5 ? 'text-[#C48B28]' : 'text-[#422C09]'}`}
-            style={{ animationDelay: `${5.0 + i * 0.07}s` }}
-            aria-hidden="true"
-          >
-            {ch}
-          </span>
-        ))}
-      </h1>
-
-      {/* progress line */}
-      <div className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+56px)] w-40 h-[3px] rounded-full bg-[#422C09]/10 overflow-hidden">
-        <div className="pe-intro-progress h-full rounded-full bg-gradient-to-r from-[#A9741D] via-[#F3D58A] to-[#C48B28]" style={{ animationDuration: `${total - EXIT_MS}ms` }} />
-      </div>
-      <p className="pe-intro-skip absolute bottom-[calc(env(safe-area-inset-bottom,0px)+24px)] text-[11px] font-semibold text-[#5A3C0B]/45">
-        Tap anywhere to continue
-      </p>
     </div>
   );
 }
