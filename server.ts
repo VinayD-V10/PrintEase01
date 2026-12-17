@@ -97,7 +97,7 @@ async function bootstrapServer() {
       import('./server/backup').then((m) => m.backupIfDue());
     }, 60 * 60 * 1000).unref();
 
-    // Weekly data backup: also checked shortly after every start, so the first one is made right away
+    // Daily data backup: also checked shortly after every start, so the first one is made right away
     setTimeout(() => {
       import('./server/backup').then((m) => m.backupIfDue());
     }, 60 * 1000).unref();
