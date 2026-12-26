@@ -13,16 +13,15 @@ interface HeroHeaderProps {
   shopStatus?: ShopStatusInfo | null;
 }
 
-/** "Closed today (Diwali)" or "Shop closed on Thu, 25 Dec (Christmas)" for the next 7 days */
+/** "Closed today (Diwali)" on the holiday, or "Closed tomorrow, Fri, 25 Dec (Christmas)" only on the day before it */
 function holidayNotice(shopStatus?: ShopStatusInfo | null): string | null {
   if (!shopStatus) return null;
   if (shopStatus.holiday_today && shopStatus.mode !== 'FORCE_OPEN') {
     const note = shopStatus.holiday_today.note;
     return `Shop is closed today${note ? ` (${note})` : ''}. You can still check prices and upload later.`;
   }
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  const weekAhead = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 7 * 86400_000));
-  const next = (shopStatus.holidays || []).find((h) => h.date > today && h.date <= weekAhead);
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 86400_000));
+  const next = (shopStatus.holidays || []).find((h) => h.date === tomorrow);
   if (!next) return null;
   const when = new Date(`${next.date}T12:00:00+05:30`).toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -30,7 +29,7 @@ function holidayNotice(shopStatus?: ShopStatusInfo | null): string | null {
     month: 'short',
     timeZone: 'Asia/Kolkata',
   });
-  return `Heads up: shop closed on ${when}${next.note ? ` (${next.note})` : ''}. Order earlier if you need prints.`;
+  return `Shop will be closed tomorrow, ${when}${next.note ? ` (${next.note})` : ''}. Please order today if you need prints.`;
 }
 
 export const HeroHeader: React.FC<HeroHeaderProps> = ({
