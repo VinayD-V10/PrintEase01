@@ -9,6 +9,7 @@ import { orderLookupRateLimiter, queueRateLimiter, feedbackRateLimiter, canUserA
 import { calculateOrderPrice, sanitizePrintOptions, validatePageRange } from '../pricing';
 import { getActivePricing } from './pricing';
 import { getServerUploadedFileMeta, forgetCachedFile } from './upload';
+import { BACKUP_BUCKET } from '../backup';
 import { config } from '../config';
 import { backupOrderPaymentsBeforeOrderDelete } from './payments';
 import { deductPaperForOrder } from './paperStock';
@@ -76,6 +77,9 @@ export async function purgeExpiredOrders(force = false): Promise<number> {
     }
   }
 
+  // Remember which files customers keep BEFORE their orders go. If that fails, delete nothing this time.
+  if (!(await keepFilesOfPaidOrders())) return purgedCount;
+
   // 2. Purge expired orders in Supabase (older than 7 days)
   // Always snapshot linked payment rows first so payment history is NEVER lost even on older FK schemas
   if (isSupabaseConfigured()) {
@@ -123,10 +127,59 @@ const FILE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const SHOP_PAID = new Set(['PAID', 'SUCCESS']);
 
 /**
+ * Files a customer has paid to print stay in "My Files" until that customer deletes them.
+ * Marks them (uploaded_files.keep_for_customer) so they outlive the 7-day order list.
+ * Returns false if the check could not be completed.
+ */
+export async function keepFilesOfPaidOrders(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return true;
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: paidOrders, error } = await supabase
+      .from('orders')
+      .select('user_id, file_id, options')
+      .in('payment_status', Array.from(SHOP_PAID))
+      .not('user_id', 'is', null);
+    if (error) throw error;
+
+    const ownerOfFile = new Map<string, string>();
+    for (const o of paidOrders || []) {
+      const extras = (o as any).options?.extra_files;
+      for (const id of [o.file_id, ...(Array.isArray(extras) ? extras.map((f: any) => f?.file_id) : [])]) {
+        if (id) ownerOfFile.set(String(id), String(o.user_id));
+      }
+    }
+    const allIds = Array.from(ownerOfFile.keys());
+    for (let i = 0; i < allIds.length; i += 100) {
+      const { data: files, error: filesErr } = await supabase
+        .from('uploaded_files')
+        .select('id, user_id')
+        .in('id', allIds.slice(i, i + 100))
+        .eq('keep_for_customer', false)
+        .eq('is_deleted', false);
+      if (filesErr) throw filesErr;
+      for (const f of files || []) {
+        const userId = ownerOfFile.get(String(f.id));
+        if (f.user_id && f.user_id !== userId) continue; // somebody else's file (e.g. the shop's own upload)
+        const { error: keepErr } = await supabase
+          .from('uploaded_files')
+          .update({ keep_for_customer: true, user_id: userId })
+          .eq('id', f.id);
+        if (keepErr) throw keepErr;
+      }
+    }
+    return true;
+  } catch (err: any) {
+    console.warn('[KEEP_FILES_WARNING]', err?.message || err);
+    return false;
+  }
+}
+
+/**
  * Deletes customer documents from storage:
- *  - every file older than 7 days (the promise shown to customers), and
- *  - files never paid for: older than the unpaid limit and not used by any PAID order.
- * The shop never receives unpaid files, and they do not stay in storage.
+ *  - files never paid for: older than the unpaid limit and not used by any PAID order, and
+ *  - files older than 7 days that belong to no customer account.
+ * Files kept by a customer are only deleted by that customer. The shop never receives unpaid files.
  */
 export async function purgeUnpaidAndExpiredFiles(now = Date.now()): Promise<number> {
   if (!isSupabaseConfigured()) return 0;
@@ -140,6 +193,7 @@ export async function purgeUnpaidAndExpiredFiles(now = Date.now()): Promise<numb
       .from('uploaded_files')
       .select('id, storage_path, created_at')
       .lt('created_at', unpaidCutoffIso)
+      .or('keep_for_customer.eq.false,user_id.is.null,is_deleted.eq.true')
       .order('created_at', { ascending: true })
       .limit(1000);
     if (error || !Array.isArray(candidates) || candidates.length === 0) return 0;
@@ -176,7 +230,7 @@ export async function purgeUnpaidAndExpiredFiles(now = Date.now()): Promise<numb
     if (delErr) console.warn('[FILE_PURGE_DB_WARNING]', delErr.message);
     ids.forEach((id) => forgetCachedFile(id));
     removed = ids.length;
-    console.log(`[FILE_PURGE] deleted ${removed} file(s) (unpaid or older than 7 days)`);
+    console.log(`[FILE_PURGE] deleted ${removed} file(s) (unpaid, or without a customer account)`);
   } catch (err) {
     console.warn('[FILE_PURGE_WARNING]', err);
   }
@@ -201,6 +255,7 @@ export async function purgeOrphanStorageFiles(): Promise<number> {
     const byBucket = new Map<string, string[]>();
     for (const row of data as Array<{ bucket_id: string; name: string }>) {
       if (!row?.bucket_id || !row?.name) continue;
+      if (row.bucket_id === BACKUP_BUCKET) continue; // data backups have their own 14-day clean-up
       if (!byBucket.has(row.bucket_id)) byBucket.set(row.bucket_id, []);
       byBucket.get(row.bucket_id)!.push(row.name);
     }
@@ -896,6 +951,7 @@ router.delete('/:id', requireOwner, async (req: AuthenticatedRequest, res: Respo
         if (targetRow?.id) {
           if (targetRow.order_id) {
             await backupOrderPaymentsBeforeOrderDelete([String(targetRow.order_id)]);
+            await keepFilesOfPaidOrders();
           }
           const { error: delErr } = await supabase.from('orders').delete().eq('id', targetRow.id);
           if (delErr) {
@@ -1388,7 +1444,7 @@ const handleOrderStatusUpdate = async (req: AuthenticatedRequest, res: Response)
                 .upsert(readyNotif, { onConflict: 'id', ignoreDuplicates: true })
                 .select('id');
               logDbWrite('notifications', 'insert', notifErr);
-              if (Array.isArray(insertedReady) && insertedReady.length > 0) sendPushForNotification(readyNotif);
+              if (Array.isArray(insertedReady) && insertedReady.length > 0) sendPushForNotification({ ...readyNotif, user_id: updated.user_id });
             }
 
             // Printed for the first time: take the paper off the stock count

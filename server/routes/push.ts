@@ -118,29 +118,39 @@ router.post('/unsubscribe', requireAuth, async (req: AuthenticatedRequest, res: 
 
 // ---------------------------------------------------------------- sending
 
-async function findSubscriptions(target: { role?: string; email?: string }): Promise<StoredSubscription[]> {
+interface PushTarget {
+  role?: string;
+  email?: string;
+  userId?: string;
+}
+
+async function findSubscriptions(target: PushTarget): Promise<StoredSubscription[]> {
   const role = String(target.role || '').toLowerCase();
   const email = String(target.email || '').trim().toLowerCase();
+  const userId = String(target.userId || '').trim();
 
   if (!isSupabaseConfigured()) {
     return Array.from(memorySubs.values()).filter((s) =>
-      role === 'owner' ? s.role === 'admin' || s.role === 'staff' : role === 'all' ? true : email !== '' && s.email === email,
+      role === 'owner' ? s.role === 'admin' || s.role === 'staff' : role === 'all' ? true : (email !== '' && s.email === email) || (userId !== '' && s.user_id === userId),
     );
   }
 
   const supabase = getSupabaseAdmin();
-  let query = supabase.from('push_subscriptions').select('endpoint, p256dh, auth, user_id, email, role').limit(200);
-  if (role === 'owner') query = query.in('role', ['admin', 'staff']);
-  else if (role === 'all') query = query.limit(500);
-  else if (email) query = query.eq('email', email);
-  else return [];
+  const devices = () => supabase.from('push_subscriptions').select('endpoint, p256dh, auth, user_id, email, role').limit(role === 'all' ? 500 : 200);
+  const queries =
+    role === 'owner'
+      ? [devices().in('role', ['admin', 'staff'])]
+      : role === 'all'
+        ? [devices()]
+        : // One customer: their login id or email (an order can carry a different contact email)
+          [...(email ? [devices().eq('email', email)] : []), ...(userId ? [devices().eq('user_id', userId)] : [])];
 
-  const { data, error } = await query;
-  if (error) {
-    console.warn('[PUSH_LOOKUP_WARNING]', error.message);
-    return [];
+  const found = new Map<string, StoredSubscription>();
+  for (const { data, error } of await Promise.all(queries)) {
+    if (error) console.warn('[PUSH_LOOKUP_WARNING]', error.message);
+    for (const s of (data || []) as StoredSubscription[]) found.set(s.endpoint, s);
   }
-  return (data || []) as StoredSubscription[];
+  return Array.from(found.values());
 }
 
 async function forgetSubscription(endpoint: string) {
@@ -152,7 +162,7 @@ async function forgetSubscription(endpoint: string) {
   }
 }
 
-export async function sendPushTo(target: { role?: string; email?: string }, message: PushMessage): Promise<number> {
+export async function sendPushTo(target: PushTarget, message: PushMessage): Promise<number> {
   const subs = await findSubscriptions(target);
   let delivered = 0;
   await Promise.all(
@@ -174,18 +184,49 @@ export async function sendPushTo(target: { role?: string; email?: string }, mess
 export function sendPushForNotification(row: {
   recipient_role?: string | null;
   recipient_email?: string | null;
+  /** The customer's login id (not saved in the notification itself) */
+  user_id?: string | null;
   title?: string | null;
   message?: string | null;
   order_id?: string | null;
 }): void {
   const role = String(row.recipient_role || '').toLowerCase();
-  const target = role === 'owner' || role === 'all' ? { role } : { email: row.recipient_email || '' };
+  const target = role === 'owner' || role === 'all' ? { role } : { email: row.recipient_email || '', userId: row.user_id || '' };
   sendPushTo(target, {
     title: String(row.title || 'PrintEase'),
     body: String(row.message || ''),
     url: '/',
     tag: row.order_id ? `order-${row.order_id}` : undefined,
   }).catch((e) => console.warn('[PUSH_ERROR]', e?.message));
+}
+
+/**
+ * Tells the owner about a new paid order (in the app and on the phone).
+ * Every way of paying must call this. Never throws, so a payment can't fail because of it.
+ */
+export async function notifyOwnerOrderPaid(order: { orderId: string; amount: number; method: string; payer?: string | null }): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    // One fixed id per order: re-checking old payments can never notify twice
+    const row = {
+      id: `notif_paid_${order.orderId}`,
+      recipient_role: 'owner',
+      order_id: order.orderId,
+      title: `New Order: #${order.orderId}`,
+      message: `₹${order.amount} paid via ${order.method} by ${order.payer || 'Customer'}.`,
+      type: 'order_new',
+      read: false,
+      created_at: new Date().toISOString(),
+    };
+    const { data, error } = await getSupabaseAdmin()
+      .from('notifications')
+      .upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+      .select('id');
+    logDbWrite('notifications', 'insert', error);
+    if (Array.isArray(data) && data.length > 0) sendPushForNotification(row);
+  } catch (e: any) {
+    console.warn('[OWNER_NOTIFY_WARNING]', e?.message);
+  }
 }
 
 export default router;

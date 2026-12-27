@@ -16,6 +16,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Order, PaymentTransaction } from '../types/printease';
+import { PushPrompt } from './PushPrompt';
 
 interface Props {
   order: Order;
@@ -80,6 +81,8 @@ export const PaymentSuccessModal: React.FC<Props> = ({
 
         {/* Content */}
         <div className="p-6 sm:p-8 overflow-y-auto space-y-6">
+          <PushPrompt isOwner={false} always />
+
           {/* Order ID Banner */}
           <div className="p-5 bg-[#C48B28]/15 border-2 border-[#C48B28]/40 rounded-2xl text-center shadow-xs relative">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-widest block mb-1">
@@ -147,7 +150,7 @@ export const PaymentSuccessModal: React.FC<Props> = ({
               <span className="font-bold block text-sm text-amber-950 mb-0.5">
                 Next Step: Wait for Ready Notification
               </span>
-              You will receive an instant screen alert once the shopkeeper finishes printing and marks it <strong>"Ready for Pickup"</strong>.
+              With notifications on, you will get an alert once the shopkeeper finishes printing and marks it <strong>"Ready for Pickup"</strong>.
             </div>
           </div>
         </div>

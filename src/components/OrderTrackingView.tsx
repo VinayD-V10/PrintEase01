@@ -399,8 +399,8 @@ export const OrderTrackingView: React.FC<Props> = ({
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>
                   {order.file_deleted
-                    ? 'File auto-deleted after 7 days.'
-                    : 'Stored for 7 days, then auto-deleted.'}
+                    ? 'File deleted.'
+                    : 'Saved in My Files until you delete it.'}
                 </span>
               </div>
 

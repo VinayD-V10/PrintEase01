@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { logDbWrite } from '../dbWrite';
-import { sendPushForNotification } from './push';
+import { notifyOwnerOrderPaid } from './push';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -1208,26 +1208,13 @@ async function applyVerifiedGatewayPayment(params: {
       }
 
       // Notify owner when payment transitions to SUCCESS
-      if (existingTx?.payment_status !== 'SUCCESS' && isSupabaseConfigured()) {
-        try {
-          const supabase = getSupabaseAdmin();
-          // One fixed id per order: a server restart that re-checks old payments can never notify twice
-          const paidNotif = {
-            id: `notif_paid_${resolvedOrderId}`,
-            recipient_role: 'owner',
-            order_id: resolvedOrderId,
-            title: `Payment Received: #${resolvedOrderId}`,
-            message: `₹${savedTx.amount} paid via ${savedTx.upi_app || savedTx.payment_method} by ${savedTx.payer_name || 'Customer'}.`,
-            type: 'order_new',
-            read: false,
-            created_at: now,
-          };
-          const { data: inserted } = await supabase
-            .from('notifications')
-            .upsert(paidNotif, { onConflict: 'id', ignoreDuplicates: true })
-            .select('id');
-          if (Array.isArray(inserted) && inserted.length > 0) sendPushForNotification(paidNotif);
-        } catch {}
+      if (existingTx?.payment_status !== 'SUCCESS') {
+        await notifyOwnerOrderPaid({
+          orderId: resolvedOrderId,
+          amount: savedTx.amount,
+          method: savedTx.upi_app || savedTx.payment_method,
+          payer: savedTx.payer_name,
+        });
       }
     } else if (savedTx.payment_status === 'REFUNDED') {
       updatedOrder = await updateLinkedOrderStatus({

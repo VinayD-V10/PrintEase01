@@ -21,7 +21,7 @@ PrintEase is a campus print-shop web application built for **GM University campu
 
 - **Frontend (Vercel)**: Hosts only the static React + Vite single-page application (`dist/`). All SPA routes (e.g., `/track/PE12345`, `/privacy`, `/terms`, `/refund-policy`, `/contact`) rewrite to `/index.html` with HTTP 200 via `vercel.json`.
 - **Backend (Render)**: Runs the Express server from `server.ts` / `server/` (`npm start` -> `tsx server.ts`). Handles authentication, file uploads, server-side page counting, authoritative pricing, order lifecycle, wallet ledger, and Razorpay verification.
-- **Database & Storage (Supabase)**: Stores orders, users, wallets, payment transactions, pricing, and shop status in PostgreSQL; stores customer documents in a private Supabase Storage bucket (`print-documents`) with 7-day retention and signed URLs.
+- **Database & Storage (Supabase)**: Stores orders, users, wallets, payment transactions, pricing, and shop status in PostgreSQL; stores customer documents in a private Supabase Storage bucket (`print-documents`) with signed URLs. Paid files stay in the customer's My Files until the customer deletes them; the shop can open them only while the order is in its 7-day list; unpaid files are removed after about a day.
 - **Payments (Razorpay)**: Server-side order creation (`/api/create-order`), HMAC SHA-256 signature verification (`/api/verify-payment`), and webhook reconciliation (`/api/payments/webhook`).
 
 ---

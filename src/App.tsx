@@ -1048,7 +1048,6 @@ export default function App() {
                     }}
                     onViewReceipt={(ord) => setReceiptOrder(ord)}
                     onNewPrint={() => handleSelectCustomerPage('upload')}
-                    onPrintExistingFile={(_fileName, _pageCount, _fileId) => handleSelectCustomerPage('upload')}
                     onPayOrder={(ord) => setPaymentOrder(ord)}
                     onRefreshOrders={fetchOrdersAndNotifications}
                   />

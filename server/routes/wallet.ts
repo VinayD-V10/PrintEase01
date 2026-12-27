@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { checkDbWrite, logDbWrite } from '../dbWrite';
+import { notifyOwnerOrderPaid } from './push';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '../supabase';
 import { config, isSupabaseConfigured, isRazorpayConfigured } from '../config';
@@ -270,6 +271,13 @@ router.post('/pay', requireAuth, async (req: AuthenticatedRequest, res: Response
       },
       order.user_id || targetUserId
     );
+
+    await notifyOwnerOrderPaid({
+      orderId: order.order_id,
+      amount,
+      method: 'PrintEase Wallet',
+      payer: order.customer_name || user.name,
+    });
 
     res.json({
       success: true,

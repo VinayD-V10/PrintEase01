@@ -88,7 +88,7 @@ async function bootstrapServer() {
       })
       .catch((err) => console.error('[DATABASE_PROBLEM]', err?.message || err));
 
-    // Hourly clean-up even when nobody opens the site: unpaid orders, unpaid files, files older than 7 days
+    // Hourly clean-up even when nobody opens the site: unpaid orders, unpaid files, orders older than 7 days
     setInterval(() => {
       purgeExpiredOrders(true).catch((err) => console.warn('[SCHEDULED_PURGE_WARNING]', err?.message || err));
       import('./server/routes/wallet')

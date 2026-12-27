@@ -193,7 +193,7 @@ export const ReceiptModal: React.FC<Props> = ({ order, onClose }) => {
             </p>
             <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400 pt-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Document is securely stored for 7 days, then automatically purged for privacy.</span>
+              <span>Your document stays in My Files until you delete it.</span>
             </div>
           </div>
         </div>
