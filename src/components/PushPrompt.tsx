@@ -7,15 +7,18 @@ const DISMISS_DAYS = 7;
 
 interface Props {
   isOwner: boolean;
+  /** Show even if the card was closed before (used right after paying) */
+  always?: boolean;
 }
 
 /** Card asking to turn on phone notifications. Hidden once they are on, or for 7 days after closing it. */
-export function PushPrompt({ isOwner }: Props) {
+export function PushPrompt({ isOwner, always = false }: Props) {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [justEnabled, setJustEnabled] = useState(false);
   const [hidden, setHidden] = useState(() => {
+    if (always) return false;
     try {
       const at = Number(localStorage.getItem(DISMISS_KEY) || 0);
       if (isPushTurnedOffByUser()) return true; // switched off on purpose in settings: don't nag

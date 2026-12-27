@@ -339,6 +339,9 @@ $$;
 revoke all on function public.storage_orphan_files(int) from public, anon, authenticated;
 grant execute on function public.storage_orphan_files(int) to service_role;
 
+-- Files a customer paid to print stay in their "My Files" until they delete them
+alter table public.uploaded_files add column if not exists keep_for_customer boolean not null default false;
+
 -- Speed: indexes for looking up a customer's payments and files
 create index if not exists idx_payments_user_id on public.payments (user_id);
 create index if not exists idx_uploaded_files_user_id on public.uploaded_files (user_id);

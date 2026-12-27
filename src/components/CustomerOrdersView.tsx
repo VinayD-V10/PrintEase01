@@ -1,16 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   FileText,
   Download,
   Plus,
   ArrowRight,
-  FolderLock,
   RotateCcw,
-  Trash2,
 } from 'lucide-react';
 import { Order, User } from '../types/printease';
 import { QueueStatusBadge } from './QueueStatusBadge';
 import { OrderRating } from './OrderRating';
+import { StoredFilesView } from './StoredFilesView';
 import { useT } from '../i18n';
 import { pickupSlotLabel } from '../utils/pickup';
 
@@ -24,7 +23,6 @@ interface Props {
   onViewReceipt: (order: Order) => void;
   onNewPrint: () => void;
   onRefreshOrders?: () => void;
-  onPrintExistingFile?: (fileName: string, pageCount: number, fileId: string) => void;
   /** Open the payment window for an order that was placed but not paid yet */
   onPayOrder?: (order: Order) => void;
   initialTab?: 'orders' | 'files';
@@ -36,7 +34,10 @@ export const CustomerOrdersView: React.FC<Props> = ({
   onViewReceipt,
   onNewPrint,
   onPayOrder,
+  onRefreshOrders,
+  initialTab = 'orders',
 }) => {
+  const [tab, setTab] = useState<'orders' | 'files'>(initialTab);
   const { t } = useT();
   const handleRepeatPrint = (order: Order) => {
     try {
@@ -75,6 +76,27 @@ export const CustomerOrdersView: React.FC<Props> = ({
 
   return (
     <div className="max-w-5xl mx-auto space-y-5 mb-12">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-white border border-slate-200 shadow-sm" role="tablist">
+        {(['orders', 'files'] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+              tab === id ? 'bg-[#422C09] text-[#FFF5E1]' : 'text-[#5A3C0B] hover:bg-[#FFF5E1]'
+            }`}
+          >
+            {id === 'orders' ? 'My Orders' : 'My Files'}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'files' ? (
+        <StoredFilesView onStartPrintNew={onNewPrint} onRefreshOrders={onRefreshOrders} />
+      ) : (
+        <>
       {/* Header Bar */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -164,19 +186,6 @@ export const CustomerOrdersView: React.FC<Props> = ({
                         year: 'numeric',
                       })}
                     </span>
-
-                    {/* Storage preference badge */}
-                    {order.retention_choice === 'PERMANENT' ? (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200 flex items-center gap-1">
-                        <FolderLock className="w-3 h-3 text-emerald-600" />
-                        <span>Permanently Stored</span>
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 text-[10px] font-bold border border-rose-200 flex items-center gap-1">
-                        <Trash2 className="w-3 h-3 text-rose-600" />
-                        <span>Delete After Printing</span>
-                      </span>
-                    )}
                   </div>
 
                   {isPaid && !isCompleted && (
@@ -279,6 +288,8 @@ export const CustomerOrdersView: React.FC<Props> = ({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

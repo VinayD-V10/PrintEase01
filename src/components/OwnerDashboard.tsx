@@ -282,7 +282,7 @@ export const OwnerDashboard: React.FC<Props> = ({
     extra?: { file_id: string; file_name: string }
   ): Promise<{ blob: Blob; fileName: string } | null> => {
     if (order.file_deleted) {
-      showNotice('error', 'This document was automatically deleted after the 7-day retention period.');
+      showNotice('error', 'This document is no longer available.');
       return null;
     }
     const cleanFileId = extra ? extra.file_id : order.file_id || order.id;

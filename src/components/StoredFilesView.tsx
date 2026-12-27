@@ -1,322 +1,215 @@
-import React, { useState, useEffect } from 'react';
-import {
-  HardDrive,
-  Trash2,
-  FolderLock,
-  Printer,
-  RefreshCw,
-  Plus,
-  CheckCircle2,
-  Check,
-} from 'lucide-react';
-import { Order, RetentionChoice, User } from '../types/printease';
-import { apiFetch } from '../config/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Check, HardDrive, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
+import { apiFetch, getStoredToken } from '../config/api';
 
-export interface StoredFileItem {
+interface MyFile {
   file_id: string;
-  order_id: string;
-  user_id?: string;
-  customer_email?: string;
   file_name: string;
-  page_count: number;
+  mime_type: string;
   file_size: number;
+  page_count: number;
   created_at: string;
-  file_expires_at?: string;
-  file_deleted?: boolean;
-  retention_choice?: RetentionChoice;
-  storage_place?: string;
+  order_id: string | null;
+  /** Paid for: kept until the customer deletes it */
+  saved: boolean;
+  /** The shop still has to print it */
+  printing: boolean;
 }
 
-interface StoredFilesViewProps {
-  orders: Order[];
-  currentUser?: User | null;
+interface Props {
   onStartPrintNew: () => void;
-  onPrintExistingFile: (fileName: string, pageCount: number, fileId: string) => void;
   onRefreshOrders?: () => void;
 }
 
-export const StoredFilesView: React.FC<StoredFilesViewProps> = ({
-  orders,
-  currentUser,
-  onStartPrintNew,
-  onPrintExistingFile,
-  onRefreshOrders,
-}) => {
-  const [files, setFiles] = useState<StoredFileItem[]>([]);
-  const [, setLoading] = useState(false);
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<StoredFileItem | null>(null);
-  const [alertBanner, setAlertBanner] = useState<string | null>(null);
+const authHeaders = (): Record<string, string> => {
+  const token = getStoredToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
-  const isOwnedByCurrentUser = (item: { user_id?: string; customer_email?: string; order_id?: string; file_id?: string }) => {
-    if (!currentUser) return false;
-    const userId = currentUser.id;
-    const userEmail = currentUser.email?.toLowerCase();
-    if (item.user_id && userId) {
-      return item.user_id === userId;
-    }
-    if (item.customer_email && userEmail) {
-      return item.customer_email.toLowerCase() === userEmail;
-    }
-    return false;
-  };
+function sizeLabel(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
-  // Load only stored files belonging to the currently logged-in customer
-  const loadStoredFiles = async () => {
-    if (!currentUser) {
-      setFiles([]);
-      return;
-    }
-    setLoading(true);
+/** "My Files": the customer's documents, kept until they delete them. */
+export const StoredFilesView: React.FC<Props> = ({ onStartPrintNew, onRefreshOrders }) => {
+  const [files, setFiles] = useState<MyFile[] | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<MyFile | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-    const ownedOrders = orders.filter((ord) => isOwnedByCurrentUser(ord));
-
-    // Derive strictly from this customer's verified server orders
-    const map = new Map<string, StoredFileItem>();
-    for (const ord of ownedOrders) {
-      if (!ord.file_deleted && !map.has(ord.file_id)) {
-        map.set(ord.file_id, {
-          file_id: ord.file_id,
-          order_id: ord.order_id,
-          user_id: ord.user_id,
-          customer_email: ord.customer_email,
-          file_name: ord.file_name,
-          page_count: ord.page_count,
-          file_size: ord.file_size,
-          created_at: ord.created_at,
-          file_expires_at: ord.file_expires_at,
-          file_deleted: false,
-          retention_choice: ord.retention_choice || 'SEVEN_DAYS',
-          storage_place: ord.storage_place,
-        });
-      }
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const res = await apiFetch('/api/files/mine', { headers: authHeaders() });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) throw new Error(data.error || 'Could not load your files. Please try again.');
+      setFiles(data.files || []);
+    } catch (e: any) {
+      setError(e?.message || 'Could not load your files. Please try again.');
     }
-    setFiles(Array.from(map.values()));
-    setLoading(false);
-  };
+  }, []);
 
   useEffect(() => {
-    loadStoredFiles();
-  }, [orders, currentUser?.id, currentUser?.email]);
+    load();
+  }, [load]);
 
-  // Inform customer about standard 7-day automatic deletion policy
-  const handlePermanentlyStore = async (item: StoredFileItem) => {
-    setAlertBanner(
-      `For privacy, "${item.file_name}" is automatically deleted after 7 days. You can also delete it manually anytime.`
-    );
-    setTimeout(() => setAlertBanner(null), 4500);
+  const printAgain = (file: MyFile) => {
+    try {
+      // The upload page picks this up, so the file does not have to be uploaded again
+      const draft = JSON.parse(localStorage.getItem('printease_order_draft') || '{}');
+      localStorage.setItem(
+        'printease_order_draft',
+        JSON.stringify({
+          ...draft,
+          // Page choices belong to the previous document
+          options: draft.options ? { ...draft.options, page_range: '', custom_color_pages: '' } : undefined,
+          uploadedFileData: {
+            file_id: file.file_id,
+            original_name: file.file_name,
+            mime_type: file.mime_type,
+            file_size: file.file_size,
+            page_count: file.page_count,
+          },
+          extraFiles: [],
+        })
+      );
+    } catch (e) {
+      console.warn('Could not prepare the file for printing:', e);
+    }
+    onStartPrintNew();
   };
 
-  // Click on "Delete": Permanently deletes the file from server storage
-  const handleDeleteFile = async (item: StoredFileItem) => {
-    setActionLoadingId(item.file_id);
+  const deleteFile = async (file: MyFile) => {
+    setDeleting(true);
+    setError('');
     try {
-      const res = await apiFetch(`/api/files/${encodeURIComponent(item.file_id)}`, { method: 'DELETE' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not delete the file from server storage.');
-      }
-
-      // Remove file from stored files view after confirmed server deletion
-      setFiles((prev) => prev.filter((f) => f.file_id !== item.file_id));
-      setAlertBanner(data.message || `File "${item.file_name}" permanently deleted from server storage.`);
-      setTimeout(() => setAlertBanner(null), 4000);
-      setConfirmDelete(null);
-      if (onRefreshOrders) onRefreshOrders();
+      const res = await apiFetch(`/api/files/${encodeURIComponent(file.file_id)}`, { method: 'DELETE', headers: authHeaders() });
+      const data = await res.json().catch(() => ({} as any));
+      if (!res.ok) throw new Error(data.error || 'Could not delete the file. Please try again.');
+      setFiles((prev) => (prev || []).filter((f) => f.file_id !== file.file_id));
+      setNotice(`"${file.file_name}" was deleted.`);
+      setTimeout(() => setNotice(''), 4000);
+      onRefreshOrders?.();
     } catch (e: any) {
-      setAlertBanner(e?.message || 'Error deleting file. Please try again.');
-      setTimeout(() => setAlertBanner(null), 4500);
+      setError(e?.message || 'Could not delete the file. Please try again.');
     } finally {
-      setActionLoadingId(null);
+      setDeleting(false);
+      setConfirmDelete(null);
     }
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 mb-12">
-      {/* Top Header */}
-      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              My Stored Files
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {files.length} {files.length === 1 ? 'Document' : 'Documents'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 self-start sm:self-auto">
-            <button
-              onClick={loadStoredFiles}
-              className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors cursor-pointer"
-              title="Refresh Files"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button
-              onClick={onStartPrintNew}
-              className="btn-smooth btn-dual-shimmer px-5 py-2.5 text-[#FFF5E1] text-xs sm:text-sm font-bold rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4 text-[#FFF5E1]" />
-              <span>Upload New File</span>
-            </button>
-          </div>
+    <div className="space-y-4">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">My Files</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Your files stay here until you delete them.</p>
         </div>
+        <button
+          type="button"
+          onClick={load}
+          aria-label="Refresh files"
+          className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors cursor-pointer shrink-0"
+        >
+          <RefreshCw className="w-4 h-4" />
+        </button>
       </div>
 
-      {alertBanner && (
-        <div className="p-4 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-bold rounded-2xl flex items-center gap-2 shadow-xs animate-fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{alertBanner}</span>
-        </div>
+      {notice && (
+        <p role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-semibold rounded-xl break-words">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold rounded-xl">
+          {error}
+        </p>
       )}
 
-      {/* Files List: Shows ONLY stored files */}
-      {files.length === 0 ? (
-        <div className="bg-[#FFF5E1]/90 rounded-3xl border border-[#C48B28]/30 p-12 text-center shadow-sm">
-          <div className="w-16 h-16 rounded-2xl bg-[#C48B28]/15 text-[#C48B28] flex items-center justify-center mx-auto mb-4">
-            <HardDrive className="w-8 h-8" />
-          </div>
-          <h3 className="text-lg font-bold text-[#422C09] mb-1">No Stored Files</h3>
-          <p className="text-xs sm:text-sm text-[#5A3C0B]/80 max-w-sm mx-auto mb-6">
-            All files you send for printing will appear here in Stored Files. You can click Permanently Stored or Delete on any file.
-          </p>
+      {files === null ? (
+        !error && <p className="py-10 text-center text-sm text-slate-500">Loading your files…</p>
+      ) : files.length === 0 ? (
+        <div className="bg-[#FFF5E1]/90 rounded-3xl border border-[#C48B28]/30 p-8 sm:p-12 text-center shadow-sm">
+          <HardDrive className="w-8 h-8 text-[#C48B28] mx-auto mb-3" />
+          <h3 className="text-base sm:text-lg font-bold text-[#422C09] mb-1">No files yet</h3>
+          <p className="text-sm text-[#5A3C0B]/80 mb-5">Files you print will be saved here.</p>
           <button
+            type="button"
             onClick={onStartPrintNew}
-            className="btn-smooth btn-dual-shimmer px-6 py-3 text-[#FFF5E1] font-bold text-sm rounded-xl transition-colors cursor-pointer"
+            className="btn-smooth btn-dual-shimmer px-6 py-3 text-[#FFF5E1] font-bold text-sm rounded-xl inline-flex items-center gap-2 cursor-pointer"
           >
-            Send First Document for Printing
+            <Plus className="w-4 h-4" /> Upload Document
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {files.map((file) => {
-            const isPermanent = file.retention_choice === 'PERMANENT';
-
-            return (
-              <div
-                key={file.file_id}
-                className="bg-white rounded-2xl border border-[#C48B28]/30 hover:border-[#C48B28] p-5 sm:p-6 transition-all shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                {/* File Information */}
-                <div className="space-y-1.5 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-extrabold text-base text-slate-900 truncate max-w-md">
-                      {file.file_name}
-                    </span>
-
-                    {/* Stored Status Badge */}
-                    {isPermanent ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Permanently Stored</span>
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1">
-                        <span>Temporary File</span>
-                      </span>
-                    )}
-
-                    <span className="text-xs text-slate-400 font-mono">
-                      (Order #{file.order_id})
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
-                    <span className="font-bold text-[#422C09] bg-[#C48B28]/15 px-2 py-0.5 rounded-md border border-[#C48B28]/30">
-                      {file.page_count} Pages
-                    </span>
-                    <span>• {(file.file_size / (1024 * 1024)).toFixed(2)} MB</span>
-                    <span className="text-slate-400">
-                      Sent on {new Date(file.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
-                  </div>
-                </div>
-
-                {/* BESIDE EACH FILE: PERMANENTLY STORED BUTTON & DELETE BUTTON */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
-                  {/* Button 1: Permanently Stored */}
-                  <button
-                    type="button"
-                    disabled={actionLoadingId === file.file_id}
-                    onClick={() => handlePermanentlyStore(file)}
-                    className={`px-4 py-2.5 text-xs font-bold rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer shadow-xs ${
-                      isPermanent
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-600/20'
-                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                    }`}
-                    title={isPermanent ? 'File is permanently stored' : 'Click to store this file permanently'}
-                  >
-                    <FolderLock className="w-4 h-4" />
-                    <span>{isPermanent ? 'Permanently Stored ✓' : 'Permanently Stored'}</span>
-                  </button>
-
-                  {/* Button 2: Delete Option (Permanently Deletes File) */}
-                  <button
-                    type="button"
-                    disabled={actionLoadingId === file.file_id}
-                    onClick={() => setConfirmDelete(file)}
-                    className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl border border-rose-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    title="Permanently delete this file from storage"
-                  >
-                    <Trash2 className="w-4 h-4 text-rose-600" />
-                    <span>Delete</span>
-                  </button>
-
-                  {/* Re-Print action */}
-                  <button
-                    type="button"
-                    onClick={() => onPrintExistingFile(file.file_name, file.page_count, file.file_id)}
-                    className="p-2.5 bg-[#FFF5E1] hover:bg-[#FDF6E8] text-[#422C09] rounded-xl border border-[#C48B28]/40 transition-colors cursor-pointer"
-                    title="Send for printing again"
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* CONFIRM PERMANENT DELETE MODAL */}
-      {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-6 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 shadow-sm">
-                <Trash2 className="w-7 h-7" />
-              </div>
-              <h3 className="text-xl font-black text-slate-900 mb-1">
-                Permanently Delete File?
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 mb-4">
-                Are you sure you want to permanently delete <strong>{confirmDelete.file_name}</strong> from server storage?
+        files.map((file) => (
+          <div
+            key={file.file_id}
+            className="bg-white rounded-2xl border border-[#C48B28]/30 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+          >
+            <div className="min-w-0 space-y-1">
+              <p className="font-bold text-sm sm:text-base text-slate-900 truncate" title={file.file_name}>
+                {file.file_name}
               </p>
-              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-left text-xs text-slate-600 space-y-1 mb-4 font-mono">
-                <div><strong>Pages:</strong> {confirmDelete.page_count} pages</div>
-                <div><strong>Size:</strong> {(confirmDelete.file_size / 1024).toFixed(1)} KB</div>
-              </div>
-              <p className="text-[11px] text-rose-600 font-semibold">
-                ⚠️ This file will be permanently deleted and removed from your Stored Files.
+              <p className="text-xs text-slate-500">
+                {file.page_count} {file.page_count === 1 ? 'page' : 'pages'} • {sizeLabel(file.file_size)} •{' '}
+                {new Date(file.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                {file.order_id ? ` • Order #${file.order_id}` : ''}
               </p>
+              {file.saved ? (
+                <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" /> {file.printing ? 'Saved. You can delete it once your order is ready.' : 'Saved'}
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-amber-800">Not paid yet. Pay for the order to keep this file.</p>
+              )}
             </div>
 
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => printAgain(file)}
+                className="flex-1 md:flex-none px-4 py-2.5 bg-[#FFF5E1] hover:bg-[#FDF6E8] text-[#422C09] text-xs font-bold rounded-xl border border-[#C48B28]/40 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print again
+              </button>
+              <button
+                type="button"
+                disabled={file.printing}
+                onClick={() => setConfirmDelete(file)}
+                className="flex-1 md:flex-none px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl border border-rose-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-label="Delete file" className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 text-center">
+            <h3 className="text-lg font-black text-slate-900 mb-2">Delete this file?</h3>
+            <p className="text-sm text-slate-600 break-words mb-5">
+              <strong>{confirmDelete.file_name}</strong> will be deleted permanently. This can't be undone.
+            </p>
+            <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className="w-1/2 py-2.5 border border-slate-300 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer"
+                disabled={deleting}
+                className="w-1/2 py-2.5 border border-slate-300 hover:bg-slate-100 text-slate-700 text-sm font-bold rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => handleDeleteFile(confirmDelete)}
-                className="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold rounded-xl transition-all shadow-md shadow-rose-600/20 flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => deleteFile(confirmDelete)}
+                disabled={deleting}
+                className="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-xl cursor-pointer disabled:opacity-60"
               >
-                <Trash2 className="w-4 h-4" />
-                <span>Yes, Delete</span>
+                {deleting ? 'Deleting…' : 'Delete'}
               </button>
             </div>
           </div>

@@ -258,8 +258,8 @@ export const UploadAndConfigure: React.FC<Props> = ({
           expires_at: data.expires_at || sevenDaysLater,
           details:
             data.page_count_source === 'estimated'
-              ? `About ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} (estimated) • Stored securely (7-Day Retention)`
-              : `Verified ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} • Stored securely (7-Day Retention)`,
+              ? `About ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} (estimated) • Stored securely`
+              : `Verified ${detectedPages} ${detectedPages === 1 ? 'page' : 'pages'} • Stored securely`,
         });
         return;
       }
@@ -498,7 +498,7 @@ export const UploadAndConfigure: React.FC<Props> = ({
 
         <div className="flex items-center gap-2 self-start sm:self-auto bg-[#FFF5E1] px-3 py-1.5 rounded-xl border-2 border-[#C48B28]/40 text-xs font-bold text-[#422C09] shadow-xs shrink-0">
           <Shield className="w-4 h-4 text-[#C48B28]" />
-          <span>Auto-deletes in 7 days</span>
+          <span>Private: delete anytime in My Files</span>
         </div>
       </div>
 

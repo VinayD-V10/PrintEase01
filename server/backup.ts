@@ -130,7 +130,7 @@ export async function createBackup(reason: 'daily' | 'manual' = 'manual'): Promi
     created_at: now.toISOString(),
     reason,
     note:
-      'All shop data. Not included: passwords, secret keys, phone notification links, and customer document files (those are deleted after 7 days by design).',
+      'All shop data. Not included: passwords, secret keys, phone notification links, and customer document files (those stay in private file storage).',
     counts: { ...counts, accounts: accounts.length },
     accounts,
     tables,

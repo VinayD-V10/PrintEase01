@@ -177,6 +177,7 @@ export async function getServerUploadedFileMeta(fileId: string): Promise<ServerU
         .from('uploaded_files')
         .select('id, user_id, original_name, mime_type, file_size, page_count, page_count_source, storage_path')
         .eq('id', cleanId)
+        .eq('is_deleted', false)
         .maybeSingle();
 
       if (record) {
@@ -449,6 +450,61 @@ const handleUploadPost = [
 router.post('/', ...(handleUploadPost as any));
 router.post('/upload', ...(handleUploadPost as any));
 
+/** Paid orders the shop has not finished printing yet */
+const PRINTING_STATUSES = new Set(['PAID', 'RECEIVED', 'PRINTING', 'BINDING']);
+
+/**
+ * GET /api/files/mine
+ * The logged-in customer's own files: kept ones, plus files used by their current orders.
+ */
+router.get('/mine', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!isSupabaseConfigured()) {
+    res.json({ files: [] });
+    return;
+  }
+  try {
+    const supabase = getSupabaseAdmin();
+    const [filesRes, ordersRes] = await Promise.all([
+      supabase
+        .from('uploaded_files')
+        .select('id, original_name, mime_type, file_size, page_count, created_at, keep_for_customer')
+        .eq('user_id', req.user!.id)
+        .eq('is_deleted', false)
+        .order('created_at', { ascending: false })
+        .limit(500),
+      supabase
+        .from('orders')
+        .select('order_id, file_id, options, payment_status, order_status')
+        .eq('user_id', req.user!.id)
+        .order('created_at', { ascending: false }),
+    ]);
+    if (filesRes.error || ordersRes.error) throw filesRes.error || ordersRes.error;
+
+    const files = (filesRes.data || []).flatMap((f: any) => {
+      const orders = (ordersRes.data || []).filter((o: any) => orderUsesFile(o, String(f.id)));
+      const paid = orders.filter((o: any) => SHOP_PAID_STATUSES.has(String(o.payment_status || '').toUpperCase()));
+      if (!f.keep_for_customer && orders.length === 0) return []; // uploaded but never ordered
+      return [
+        {
+          file_id: f.id,
+          file_name: f.original_name,
+          mime_type: f.mime_type,
+          file_size: Number(f.file_size || 0),
+          page_count: f.page_count,
+          created_at: f.created_at,
+          order_id: (paid[0] || orders[0])?.order_id || null,
+          saved: Boolean(f.keep_for_customer) || paid.length > 0,
+          printing: paid.some((o: any) => PRINTING_STATUSES.has(String(o.order_status))),
+        },
+      ];
+    });
+    res.json({ files });
+  } catch (err: any) {
+    console.error('[MY_FILES_ERROR]', err?.message || err);
+    res.status(500).json({ error: 'Could not load your files. Please try again.' });
+  }
+});
+
 /**
  * GET /api/files/download/:fileId or /api/upload/download/:fileId
  * Requires verified login; accessible ONLY to the uploader or the shop owner.
@@ -694,6 +750,25 @@ router.delete('/:fileId', requireAuth, async (req: AuthenticatedRequest, res: Re
       return;
     }
 
+    // A customer can't remove a document the shop still has to print
+    if (user.role !== 'admin' && user.role !== 'staff' && isSupabaseConfigured()) {
+      const supabase = getSupabaseAdmin();
+      const inUse = () =>
+        supabase.from('orders').select('order_id').in('payment_status', Array.from(SHOP_PAID_STATUSES)).in('order_status', Array.from(PRINTING_STATUSES)).limit(1);
+      const [mainRes, extraRes] = await Promise.all([
+        inUse().eq('file_id', fileId),
+        inUse().contains('options', { extra_files: [{ file_id: fileId }] }),
+      ]);
+      if (mainRes.error || extraRes.error) {
+        res.status(503).json({ error: 'Could not delete the file right now. Please try again.' });
+        return;
+      }
+      if (mainRes.data?.length || extraRes.data?.length) {
+        res.status(409).json({ error: 'The shop is still printing this file. You can delete it once your order is ready.' });
+        return;
+      }
+    }
+
     // Remove from this server's memory and disk caches
     forgetCachedFile(fileId);
 
@@ -704,14 +779,18 @@ router.delete('/:fileId', requireAuth, async (req: AuthenticatedRequest, res: Re
         const resolvedPath = storagePath || (await findStoragePathByFileId(fileId));
         if (resolvedPath) {
           const { config } = await import('../config');
-          await supabase.storage.from(config.supabase.storageBucket).remove([resolvedPath]);
+          const { error: rmErr } = await supabase.storage.from(config.supabase.storageBucket).remove([resolvedPath]);
+          if (rmErr) throw rmErr;
         }
-        await supabase
+        const { error: markErr } = await supabase
           .from('uploaded_files')
           .update({ is_deleted: true, deleted_at: new Date().toISOString() })
           .eq('id', fileId);
+        if (markErr) throw markErr;
       } catch (dbErr) {
         console.warn('[FILE_DELETE_WARNING]', dbErr);
+        res.status(503).json({ error: 'Could not delete the file. Please try again.' });
+        return;
       }
     }
 

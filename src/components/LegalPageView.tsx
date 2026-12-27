@@ -122,9 +122,9 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({
                 </section>
 
                 <section className="space-y-2">
-                  <h2 className="text-base font-extrabold text-[#422C09]">2. Automatic Document Deletion (7 Days)</h2>
+                  <h2 className="text-base font-extrabold text-[#422C09]">2. Document Storage &amp; Deletion</h2>
                   <p>
-                    Your uploaded files are stored in private cloud storage strictly so our counter team can print your order. Uploaded documents are <strong>automatically deleted after 7 days</strong> from the time of upload, and are never shared with any third party.
+                    Your uploaded files are stored in private cloud storage strictly so our counter team can print your order. Documents from paid orders stay in your <strong>My Files</strong> page <strong>until you delete them</strong>, which you can do there yourself once your order is ready. The shop can open them only while your order is in its order list (up to 7 days). Files that are never paid for are deleted automatically after about a day. Your documents are never shared with any third party.
                   </p>
                 </section>
 
@@ -204,7 +204,7 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({
                   <h2 className="text-base font-extrabold text-[#422C09]">4. Order Pickup &amp; File Retention</h2>
                   <ul className="list-disc pl-5 space-y-1 text-[#5A3C0B]">
                     <li>Once your order status changes to <strong>Ready for Pickup</strong>, collect your printed documents at <strong>{SHOP_INFO.address}</strong> by showing your Order ID or Pickup Code.</li>
-                    <li>Uploaded digital files are retained for a maximum of <strong>7 days</strong> and then automatically deleted.</li>
+                    <li>Files from paid orders stay in <strong>My Files</strong> until you delete them. The shop's copy of the order is removed after <strong>7 days</strong>. Unpaid files are deleted after about a day.</li>
                     <li>Orders placed outside shop hours or when the shop is marked closed are not accepted until the shop reopens.</li>
                   </ul>
                 </section>
